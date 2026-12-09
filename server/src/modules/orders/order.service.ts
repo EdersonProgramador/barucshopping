@@ -11,7 +11,7 @@ import {
   resolvePaymentProvider,
   type CreatedPayment,
 } from '../payments/payment.provider';
-import type { CheckoutInput } from './order.schema';
+import type { CheckoutInput, GuestCheckoutInput } from './order.schema';
 
 const orderInclude = {
   items: true,
@@ -37,192 +37,60 @@ export const orderService = {
         'Informe o telefone no endereço de entrega — o fornecedor exige telefone do destinatário',
       );
     }
-
-    const products = await prisma.product.findMany({
-      where: { id: { in: input.items.map((i) => i.productId) } },
-    });
-
-    // Validate items and compute the subtotal server-side — client totals are never trusted
-    const lineItems = input.items.map((item) => {
-      const product = products.find((p) => p.id === item.productId);
-      if (!product || !product.isActive) {
-        throw ApiError.badRequest('Um dos produtos não está mais disponível');
-      }
-      if (product.stock < item.quantity) {
-        throw ApiError.badRequest(`Estoque insuficiente para "${product.title}"`);
-      }
-      const unitPrice = Math.round(product.price * (1 - product.discount / 100));
-      return { product, quantity: item.quantity, unitPrice };
-    });
-
-    const subtotal = lineItems.reduce((sum, li) => sum + li.unitPrice * li.quantity, 0);
-
-    const coupon = input.couponCode ? await findValidCoupon(input.couponCode, subtotal) : null;
-    const discount = coupon ? computeCouponDiscount(coupon, subtotal) : 0;
-
-    const shipping = findShippingOption(input.shippingMethod, address.zipCode, subtotal);
-    if (!shipping) throw ApiError.badRequest('Método de frete inválido');
-
-    const total = subtotal - discount + shipping.price;
-
-    const provider = resolvePaymentProvider();
-
-    if (input.payment.method === 'CREDIT_CARD') {
-      if (provider.gateway === 'mercadopago' && !input.payment.cardToken) {
-        throw ApiError.badRequest(
-          'Token do cartão ausente — o cartão precisa ser tokenizado no navegador.'
-        );
-      }
-      if (provider.gateway === 'fake' && !input.payment.cardNumber) {
-        throw ApiError.badRequest('Informe os dados do cartão');
-      }
-    }
-
     const user = await prisma.user.findUnique({ where: { id: userId } });
     if (!user) throw ApiError.notFound('Usuário não encontrado');
-    const [payerFirstName, ...payerRest] = String(user.name ?? '').split(' ');
-    const payerLastName = payerRest.join(' ') || undefined;
 
-    // 1) Create the order PENDING and reserve the stock. The payment row is
-    // created only after the gateway answers (step 2), so a gateway failure
-    // never leaves a phantom APPROVED payment behind.
-    const order = await prisma.$transaction(async (tx) => {
-      // Atomic stock decrement guards against race conditions between checkouts
-      for (const li of lineItems) {
-        const updated = await tx.product.updateMany({
-          where: { id: li.product.id, stock: { gte: li.quantity } },
-          data: { stock: { decrement: li.quantity }, sold: { increment: li.quantity } },
-        });
-        if (updated.count === 0) {
-          throw ApiError.badRequest(`Estoque insuficiente para "${li.product.title}"`);
-        }
-      }
+    return runCheckout(
+      { userId, name: user.name, email: user.email, phone: address.phone },
+      {
+        label: address.label,
+        street: address.street,
+        number: address.number,
+        complement: address.complement,
+        district: address.district,
+        city: address.city,
+        state: address.state,
+        zipCode: address.zipCode,
+        phone: address.phone,
+      },
+      input,
+    );
+  },
 
-      if (coupon) {
-        await tx.coupon.update({
-          where: { id: coupon.id },
-          data: { usedCount: { increment: 1 } },
-        });
-      }
+  /**
+   * Checkout como visitante (prévia v2): sem login, sem senha, sem conta.
+   * O endereço vem digitado na hora (não é salvo) e o pedido fica com
+   * userId nulo + guestName/guestEmail/guestPhone. O pagamento roda no
+   * mesmo provider do checkout logado (Mercado Pago real ou fake) — nada
+   * da lógica de gateway, webhook ou idempotência muda. Sem pontos de
+   * fidelidade e sem limpeza de carrinho do servidor (não há conta).
+   */
+  async guestCheckout(input: GuestCheckoutInput) {
+    return runCheckout(
+      { userId: null, name: input.guest.name, email: input.guest.email, phone: input.guest.phone },
+      { ...input.address, complement: input.address.complement ?? null },
+      input,
+    );
+  },
 
-      const created = await tx.order.create({
-        data: {
-          code: generateOrderCode(),
-          userId,
-          status: 'PENDING',
-          subtotal,
-          discount,
-          shippingCost: shipping.price,
-          total,
-          couponCode: coupon?.code ?? null,
-          shippingMethod: `${shipping.label} · ${shipping.carrier}`,
-          shippingAddress: {
-            label: address.label,
-            street: address.street,
-            number: address.number,
-            complement: address.complement,
-            district: address.district,
-            city: address.city,
-            state: address.state,
-            zipCode: address.zipCode,
-            phone: address.phone,
-          },
-          items: {
-            create: lineItems.map((li) => ({
-              productId: li.product.id,
-              title: li.product.title,
-              image: (li.product.images as string[])[0] ?? '',
-              price: li.unitPrice,
-              quantity: li.quantity,
-            })),
-          },
-        },
-      });
-
-      // The purchased items leave the server-side cart
-      await tx.cartItem.deleteMany({
-        where: { userId, productId: { in: lineItems.map((li) => li.product.id) } },
-      });
-
-      return created;
+  /**
+   * Consulta de pedido por código + e-mail (visitante ou cliente logado).
+   * O e-mail precisa conferir com o guestEmail do pedido ou com o e-mail
+   * da conta dona do pedido — sem ele, o pedido não é revelado.
+   */
+  async trackOrder(code: string, email: string) {
+    const order = await prisma.order.findFirst({
+      where: {
+        code,
+        OR: [
+          { guestEmail: { equals: email, mode: 'insensitive' } },
+          { user: { email: { equals: email, mode: 'insensitive' } } },
+        ],
+      },
+      include: orderInclude,
     });
-
-    // 2) Charge at the gateway (outside the transaction — a network call
-    // must never hold a DB transaction open).
-    let createdPayment: CreatedPayment;
-    try {
-      createdPayment = await provider.createPayment({
-        orderId: order.id,
-        orderCode: order.code,
-        amountCents: total,
-        method: input.payment.method,
-        payerEmail: user.email,
-        payerFirstName,
-        payerLastName,
-        payerCpf: input.payment.payerCpf,
-        cardToken: input.payment.cardToken,
-        cardNumber: input.payment.cardNumber,
-        installments: input.payment.installments,
-        description: `Pedido ${order.code} — BarucShopping`,
-      });
-    } catch (err) {
-      await cancelPendingOrder(order.id);
-      throw err;
-    }
-    if (createdPayment.status === 'DECLINED') {
-      await cancelPendingOrder(order.id);
-      throw new ApiError(402, 'Pagamento recusado pela operadora. Tente outro cartão.');
-    }
-
-    // 3) Attach the payment. Approved (fake mode, or an instantly-approved
-    // card) confirms the order now; Pix/boleto stay PENDING until the
-    // webhook confirms them (see payment.service.ts). Points are only
-    // earned on a real approval — never on a pending Pix/boleto.
-    const approved = createdPayment.status === 'APPROVED';
-    return prisma.$transaction(async (tx) => {
-      await tx.payment.create({
-        data: {
-          orderId: order.id,
-          method: input.payment.method,
-          status: approved ? 'APPROVED' : 'PENDING',
-          amount: total,
-          cardLast4: createdPayment.cardLast4 ?? null,
-          transactionId: createdPayment.transactionId,
-          paidAt: approved ? new Date() : null,
-          gateway: createdPayment.gateway,
-          gatewayPaymentId: createdPayment.gatewayPaymentId ?? null,
-          pixQrCode: createdPayment.pixQrCode ?? null,
-          pixQrCodeBase64: createdPayment.pixQrCodeBase64 ?? null,
-          boletoUrl: createdPayment.boletoUrl ?? null,
-          expiresAt: createdPayment.expiresAt ?? null,
-        },
-      });
-
-      if (approved) {
-        const earned = POINTS.perOrderTotal(total);
-        await awardPoints(tx, userId, earned, 'ORDER');
-        await notify(tx, {
-          userId,
-          type: 'ORDER',
-          title: `Pedido ${order.code} confirmado 🎉`,
-          body: `Pagamento aprovado. Você ganhou ${earned} pontos Baruc!`,
-          link: `/account/orders/${order.id}`,
-        });
-      }
-
-      // TODO (dropshipping): auto-fulfill hook point — DO NOT enable yet.
-      // When the order is PAID (fake mode, or the webhook after a real
-      // payment) and ALIEXPRESS_DS_ENABLED=true, call here (after the
-      // transaction commits, never inside it):
-      //   await dropshippingService.fulfillOrder(order.id)
-      // for orders whose items are all dropshipEnabled. Until then,
-      // fulfillment stays manual via POST /admin/dropshipping/fulfill/:orderId.
-      return tx.order.update({
-        where: { id: order.id },
-        data: { status: approved ? 'PAID' : 'PENDING' },
-        include: orderInclude,
-      });
-    });
+    if (!order) throw ApiError.notFound('Pedido não encontrado para este código e e-mail');
+    return order;
   },
 
   /** Rebuilds the cart from a past order, skipping items that are gone/out of stock. */
@@ -377,6 +245,229 @@ export const orderService = {
 
 type TxClient = Prisma.TransactionClient;
 type StockItem = { productId: string | null; quantity: number };
+
+interface CheckoutBuyer {
+  /** null = visitante (sem conta). */
+  userId: string | null;
+  name: string;
+  email: string;
+  phone: string;
+}
+
+interface CheckoutAddressSnapshot {
+  label: string;
+  street: string;
+  number: string;
+  complement: string | null;
+  district: string;
+  city: string;
+  state: string;
+  zipCode: string;
+  phone: string;
+}
+
+type CheckoutCoreInput = Pick<CheckoutInput, 'items' | 'shippingMethod' | 'couponCode' | 'payment'>;
+
+/**
+ * Núcleo compartilhado do checkout (logado e visitante): valida itens e
+ * estoque, aplica cupom e frete, cria o pedido PENDING com o estoque
+ * reservado, cobra no gateway e anexa o pagamento. A lógica de gateway,
+ * webhook e idempotência é a mesma nos dois casos — só muda quem compra
+ * (conta ou visitante) e o que acontece depois da aprovação (pontos e
+ * notificação só existem para quem tem conta; o carrinho do servidor só
+ * é limpo para quem tem conta).
+ */
+async function runCheckout(buyer: CheckoutBuyer, address: CheckoutAddressSnapshot, input: CheckoutCoreInput) {
+  const products = await prisma.product.findMany({
+    where: { id: { in: input.items.map((i) => i.productId) } },
+  });
+
+  // Validate items and compute the subtotal server-side — client totals are never trusted
+  const lineItems = input.items.map((item) => {
+    const product = products.find((p) => p.id === item.productId);
+    if (!product || !product.isActive) {
+      throw ApiError.badRequest('Um dos produtos não está mais disponível');
+    }
+    if (product.stock < item.quantity) {
+      throw ApiError.badRequest(`Estoque insuficiente para "${product.title}"`);
+    }
+    const unitPrice = Math.round(product.price * (1 - product.discount / 100));
+    return { product, quantity: item.quantity, unitPrice };
+  });
+
+  const subtotal = lineItems.reduce((sum, li) => sum + li.unitPrice * li.quantity, 0);
+
+  const coupon = input.couponCode ? await findValidCoupon(input.couponCode, subtotal) : null;
+  const discount = coupon ? computeCouponDiscount(coupon, subtotal) : 0;
+
+  const shipping = findShippingOption(input.shippingMethod, address.zipCode, subtotal);
+  if (!shipping) throw ApiError.badRequest('Método de frete inválido');
+
+  const total = subtotal - discount + shipping.price;
+
+  const provider = resolvePaymentProvider();
+
+  if (input.payment.method === 'CREDIT_CARD') {
+    if (provider.gateway === 'mercadopago' && !input.payment.cardToken) {
+      throw ApiError.badRequest(
+        'Token do cartão ausente — o cartão precisa ser tokenizado no navegador.'
+      );
+    }
+    if (provider.gateway === 'fake' && !input.payment.cardNumber) {
+      throw ApiError.badRequest('Informe os dados do cartão');
+    }
+  }
+
+  const [payerFirstName, ...payerRest] = String(buyer.name ?? '').split(' ');
+  const payerLastName = payerRest.join(' ') || undefined;
+
+  // 1) Create the order PENDING and reserve the stock. The payment row is
+  // created only after the gateway answers (step 2), so a gateway failure
+  // never leaves a phantom APPROVED payment behind.
+  const order = await prisma.$transaction(async (tx) => {
+    // Atomic stock decrement guards against race conditions between checkouts
+    for (const li of lineItems) {
+      const updated = await tx.product.updateMany({
+        where: { id: li.product.id, stock: { gte: li.quantity } },
+        data: { stock: { decrement: li.quantity }, sold: { increment: li.quantity } },
+      });
+      if (updated.count === 0) {
+        throw ApiError.badRequest(`Estoque insuficiente para "${li.product.title}"`);
+      }
+    }
+
+    if (coupon) {
+      await tx.coupon.update({
+        where: { id: coupon.id },
+        data: { usedCount: { increment: 1 } },
+      });
+    }
+
+    const created = await tx.order.create({
+      data: {
+        code: generateOrderCode(),
+        userId: buyer.userId,
+        ...(buyer.userId === null
+          ? { guestName: buyer.name, guestEmail: buyer.email, guestPhone: buyer.phone }
+          : {}),
+        status: 'PENDING',
+        subtotal,
+        discount,
+        shippingCost: shipping.price,
+        total,
+        couponCode: coupon?.code ?? null,
+        shippingMethod: `${shipping.label} · ${shipping.carrier}`,
+        shippingAddress: {
+          label: address.label,
+          street: address.street,
+          number: address.number,
+          complement: address.complement,
+          district: address.district,
+          city: address.city,
+          state: address.state,
+          zipCode: address.zipCode,
+          phone: address.phone,
+        },
+        items: {
+          create: lineItems.map((li) => ({
+            productId: li.product.id,
+            title: li.product.title,
+            image: (li.product.images as string[])[0] ?? '',
+            price: li.unitPrice,
+            quantity: li.quantity,
+          })),
+        },
+      },
+    });
+
+    // The purchased items leave the server-side cart (logged-in only).
+    if (buyer.userId) {
+      await tx.cartItem.deleteMany({
+        where: { userId: buyer.userId, productId: { in: lineItems.map((li) => li.product.id) } },
+      });
+    }
+
+    return created;
+  });
+
+  // 2) Charge at the gateway (outside the transaction — a network call
+  // must never hold a DB transaction open).
+  let createdPayment: CreatedPayment;
+  try {
+    createdPayment = await provider.createPayment({
+      orderId: order.id,
+      orderCode: order.code,
+      amountCents: total,
+      method: input.payment.method,
+      payerEmail: buyer.email,
+      payerFirstName,
+      payerLastName,
+      payerCpf: input.payment.payerCpf,
+      cardToken: input.payment.cardToken,
+      cardNumber: input.payment.cardNumber,
+      installments: input.payment.installments,
+      description: `Pedido ${order.code} — BarucShopping`,
+    });
+  } catch (err) {
+    await cancelPendingOrder(order.id);
+    throw err;
+  }
+  if (createdPayment.status === 'DECLINED') {
+    await cancelPendingOrder(order.id);
+    throw new ApiError(402, 'Pagamento recusado pela operadora. Tente outro cartão.');
+  }
+
+  // 3) Attach the payment. Approved (fake mode, or an instantly-approved
+  // card) confirms the order now; Pix/boleto stay PENDING until the
+  // webhook confirms them (see payment.service.ts). Points are only
+  // earned on a real approval — never on a pending Pix/boleto — and only
+  // for logged-in buyers.
+  const approved = createdPayment.status === 'APPROVED';
+  return prisma.$transaction(async (tx) => {
+    await tx.payment.create({
+      data: {
+        orderId: order.id,
+        method: input.payment.method,
+        status: approved ? 'APPROVED' : 'PENDING',
+        amount: total,
+        cardLast4: createdPayment.cardLast4 ?? null,
+        transactionId: createdPayment.transactionId,
+        paidAt: approved ? new Date() : null,
+        gateway: createdPayment.gateway,
+        gatewayPaymentId: createdPayment.gatewayPaymentId ?? null,
+        pixQrCode: createdPayment.pixQrCode ?? null,
+        pixQrCodeBase64: createdPayment.pixQrCodeBase64 ?? null,
+        boletoUrl: createdPayment.boletoUrl ?? null,
+        expiresAt: createdPayment.expiresAt ?? null,
+      },
+    });
+
+    if (approved && buyer.userId) {
+      const earned = POINTS.perOrderTotal(total);
+      await awardPoints(tx, buyer.userId, earned, 'ORDER');
+      await notify(tx, {
+        userId: buyer.userId,
+        type: 'ORDER',
+        title: `Pedido ${order.code} confirmado 🎉`,
+        body: `Pagamento aprovado. Você ganhou ${earned} pontos Baruc!`,
+        link: `/account/orders/${order.id}`,
+      });
+    }
+
+    // TODO (dropshipping): auto-fulfill hook point — DO NOT enable yet.
+    // When the order is PAID (fake mode, or the webhook after a real
+    // payment) and ALIEXPRESS_DS_ENABLED=true, call here (after the
+    // transaction commits, never inside it):
+    //   await dropshippingService.fulfillOrder(order.id)
+    // for orders whose items are all dropshipEnabled. Until then,
+    // fulfillment stays manual via POST /admin/dropshipping/fulfill/:orderId.
+    return tx.order.update({
+      where: { id: order.id },
+      data: { status: approved ? 'PAID' : 'PENDING' },
+      include: orderInclude,
+    });
+  });
+}
 
 /**
  * Cancels a PENDING order and returns its stock — used when the gateway

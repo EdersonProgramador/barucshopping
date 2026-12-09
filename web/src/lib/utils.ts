@@ -15,6 +15,24 @@ export function finalPrice(product: Pick<Product, 'price' | 'discount'>): number
   return Math.round(product.price * (1 - product.discount / 100));
 }
 
+/**
+ * Prazo de entrega do produto em dias úteis (prévia v2) — só quando o
+ * produto tem deliveryDaysMin/Max informados. Sem eles, devolve null e o
+ * card não exibe prazo (nunca se inventa prazo).
+ */
+export function formatDeliveryRange(
+  product: Pick<Product, 'deliveryDaysMin' | 'deliveryDaysMax'>
+): string | null {
+  const { deliveryDaysMin: min, deliveryDaysMax: max } = product;
+  if (min == null && max == null) return null;
+  if (min != null && max != null) {
+    if (min === max) return `Entrega em ${max} dia${max === 1 ? '' : 's'} úteis`;
+    return `Entrega em ${min} a ${max} dias úteis`;
+  }
+  if (max != null) return `Entrega em até ${max} dia${max === 1 ? '' : 's'} úteis`;
+  return `Entrega a partir de ${min} dia${min === 1 ? '' : 's'} úteis`;
+}
+
 /** Máximo de parcelas sem juros anunciado pela loja (10x). */
 export const MAX_INSTALLMENTS = 10;
 

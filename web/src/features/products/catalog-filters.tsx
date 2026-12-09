@@ -1,5 +1,5 @@
 import { SlidersHorizontal, X } from 'lucide-react';
-import { useCategories } from '@/hooks/use-products';
+import { useCategories, useFilterOptions } from '@/hooks/use-products';
 import type { ProductFilters } from '@/services/product.service';
 import { RatingStars } from '@/components/ui/rating-stars';
 import { Button } from '@/components/ui/button';
@@ -13,9 +13,18 @@ interface CatalogFiltersProps {
 
 export function CatalogFilters({ filters, onChange, onClear }: CatalogFiltersProps) {
   const { data: categories } = useCategories();
+  const { data: filterOptions } = useFilterOptions();
 
   const hasFilters = Boolean(
-    filters.category || filters.minPrice || filters.maxPrice || filters.minRating || filters.inStock || filters.onSale
+    filters.category ||
+      filters.minPrice ||
+      filters.maxPrice ||
+      filters.minRating ||
+      filters.inStock ||
+      filters.onSale ||
+      filters.brand ||
+      filters.size ||
+      filters.arrivesTomorrow
   );
 
   return (
@@ -134,7 +143,70 @@ export function CatalogFilters({ filters, onChange, onClear }: CatalogFiltersPro
           />
           Em promoção
         </label>
+        {/* "Chega amanhã" (prévia v2): só produtos com prazo máximo de
+            entrega <= 1 dia útil. Honesto: os produtos atuais do Dropi
+            levam 5 a 15 dias, então pode não haver resultado por enquanto. */}
+        <label className="flex cursor-pointer items-start gap-3 text-sm">
+          <input
+            type="checkbox"
+            checked={Boolean(filters.arrivesTomorrow)}
+            onChange={(e) => onChange({ arrivesTomorrow: e.target.checked || undefined })}
+            className="mt-0.5 h-4 w-4 rounded border-border accent-brand-600"
+          />
+          <span>
+            Chega amanhã
+            <span className="block text-xs text-muted-foreground">
+              Entrega em até 1 dia útil
+            </span>
+          </span>
+        </label>
       </fieldset>
+
+      {/* Brands (prévia v2) — só aparecem quando há marcas no catálogo. */}
+      {filterOptions && filterOptions.brands.length > 0 && (
+        <fieldset className="space-y-2">
+          <legend className="mb-1 text-sm font-semibold">Marca</legend>
+          {filterOptions.brands.map((brand) => (
+            <button
+              key={brand}
+              onClick={() => onChange({ brand: filters.brand === brand ? undefined : brand })}
+              aria-pressed={filters.brand === brand}
+              className={cn(
+                'block w-full rounded-lg px-3 py-1.5 text-left text-sm transition-colors',
+                filters.brand === brand
+                  ? 'bg-brand-500/10 font-medium text-brand-600 dark:text-brand-400'
+                  : 'text-muted-foreground hover:bg-muted'
+              )}
+            >
+              {brand}
+            </button>
+          ))}
+        </fieldset>
+      )}
+
+      {/* Sizes (prévia v2) — só aparecem quando há tamanhos no catálogo. */}
+      {filterOptions && filterOptions.sizes.length > 0 && (
+        <fieldset className="space-y-2">
+          <legend className="mb-1 text-sm font-semibold">Tamanho</legend>
+          <div className="flex flex-wrap gap-2">
+            {filterOptions.sizes.map((size) => (
+              <button
+                key={size}
+                onClick={() => onChange({ size: filters.size === size ? undefined : size })}
+                aria-pressed={filters.size === size}
+                className={cn(
+                  'rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+                  filters.size === size
+                    ? 'border-brand-500 bg-brand-500/10 text-brand-600 dark:text-brand-400'
+                    : 'border-border text-muted-foreground hover:border-muted-foreground/40'
+                )}
+              >
+                {size}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+      )}
     </aside>
   );
 }

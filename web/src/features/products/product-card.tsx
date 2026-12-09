@@ -3,7 +3,7 @@ import Link from '@/components/common/link';
 import { motion } from 'framer-motion';
 import { Heart, ShoppingBag, Truck } from 'lucide-react';
 import type { Product } from '@/types';
-import { cn, finalPrice } from '@/lib/utils';
+import { cn, finalPrice, formatDeliveryRange } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Price } from '@/components/ui/price';
 import { RatingStars } from '@/components/ui/rating-stars';
@@ -26,6 +26,9 @@ export function ProductCard({ product, index = 0 }: ProductCardProps) {
   const wished = useIsWished(product.id);
   const outOfStock = product.stock === 0;
   const freeShipping = !outOfStock && finalPrice(product) >= FREE_SHIPPING_THRESHOLD;
+  // Prazo de entrega: só quando o produto tem deliveryDays informado
+  // (nunca se inventa prazo — produtos sem o campo não mostram nada).
+  const deliveryLabel = formatDeliveryRange(product);
 
   function handleAddToCart(e: React.MouseEvent) {
     e.preventDefault();
@@ -94,10 +97,17 @@ export function ProductCard({ product, index = 0 }: ProductCardProps) {
         </div>
 
         <div className="space-y-1.5 pt-3">
-          {product.category && (
+          {/* Marca (prévia v2) — quando informada; senão, a categoria. */}
+          {product.brand ? (
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              {product.category.name}
+              {product.brand}
             </p>
+          ) : (
+            product.category && (
+              <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                {product.category.name}
+              </p>
+            )
           )}
           <h3 className="line-clamp-2 text-sm font-medium leading-snug transition-colors group-hover:text-brand-600 dark:group-hover:text-brand-400">
             {product.title}
@@ -116,6 +126,12 @@ export function ProductCard({ product, index = 0 }: ProductCardProps) {
           {freeShipping && (
             <p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
               <Truck className="h-3.5 w-3.5" aria-hidden /> Frete grátis
+              {deliveryLabel && <span className="font-normal text-muted-foreground">· {deliveryLabel}</span>}
+            </p>
+          )}
+          {!freeShipping && deliveryLabel && (
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Truck className="h-3.5 w-3.5" aria-hidden /> {deliveryLabel}
             </p>
           )}
         </div>

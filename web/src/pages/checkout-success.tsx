@@ -7,7 +7,8 @@ import { Check, CheckCircle2, Clock, Copy, Package } from 'lucide-react';
 import { orderService } from '@/services/order.service';
 import { estimateDeliveryDate, formatDate, formatPrice } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/skeleton';
-import { AuthGuard } from '@/components/common/auth-guard';
+import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 
 /** Celebration burst: two side cannons + a center pop, brand colored. */
 async function fireConfetti() {
@@ -21,12 +22,24 @@ async function fireConfetti() {
 }
 
 function SuccessContent() {
-  const orderId = useSearchParams().get('order');
+  const searchParams = useSearchParams();
+  const orderId = searchParams.get('order');
+  const isGuestOrder = searchParams.get('guest') === '1';
+  const orderCode = searchParams.get('code');
+  // O e-mail do visitante fica na sessão desta aba (gravado no checkout)
+  // para buscar o pedido por código + e-mail sem expor nada na URL.
+  const [guestEmail, setGuestEmail] = useState<string | null>(() =>
+    typeof window === 'undefined' ? null : sessionStorage.getItem('baruc-guest-email')
+  );
+  const [emailInput, setEmailInput] = useState('');
 
   const { data: order, isLoading } = useQuery({
-    queryKey: ['order', orderId],
-    queryFn: () => orderService.getMine(orderId!),
-    enabled: Boolean(orderId),
+    queryKey: ['order', orderId, isGuestOrder, guestEmail],
+    queryFn: () =>
+      isGuestOrder
+        ? orderService.trackOrder(orderCode!, guestEmail!)
+        : orderService.getMine(orderId!),
+    enabled: Boolean(orderId) && (!isGuestOrder || Boolean(orderCode && guestEmail)),
   });
   const [copied, setCopied] = useState(false);
 
@@ -71,10 +84,40 @@ function SuccessContent() {
         </h1>
         <p className="max-w-md text-sm text-muted-foreground">
           {isPending
-            ? 'Seu pedido foi criado. Assim que o pagamento for identificado, ele é confirmado automaticamente — você pode acompanhar tudo em Meus pedidos.'
-            : 'Seu pagamento foi aprovado e o pedido já está sendo preparado. Você pode acompanhar tudo em Meus pedidos.'}
+            ? `Seu pedido foi criado. Assim que o pagamento for identificado, ele é confirmado automaticamente — ${isGuestOrder ? 'acompanhe pelo código do pedido e o seu e-mail.' : 'você pode acompanhar tudo em Meus pedidos.'}`
+            : `Seu pagamento foi aprovado e o pedido já está sendo preparado. ${isGuestOrder ? 'Acompanhe pelo código do pedido e o seu e-mail.' : 'Você pode acompanhar tudo em Meus pedidos.'}`}
         </p>
       </div>
+
+      {/* Pedido de visitante sem e-mail na sessão (outra aba, por exemplo):
+          pede o e-mail para buscar o pedido por código + e-mail. */}
+      {isGuestOrder && !guestEmail && (
+        <form
+          className="w-full max-w-sm space-y-3 rounded-2xl border border-border bg-card p-5 text-left shadow-soft"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const email = emailInput.trim();
+            if (!email) return;
+            sessionStorage.setItem('baruc-guest-email', email);
+            setGuestEmail(email);
+          }}
+        >
+          <p className="text-sm font-medium">Ver seu pedido</p>
+          <p className="text-xs text-muted-foreground">
+            Informe o e-mail usado na compra para ver o pedido {orderCode}.
+          </p>
+          <Input
+            label="E-mail da compra"
+            type="email"
+            placeholder="voce@email.com"
+            value={emailInput}
+            onChange={(e) => setEmailInput(e.target.value)}
+          />
+          <Button type="submit" className="w-full">
+            Ver pedido
+          </Button>
+        </form>
+      )}
 
       {/* Pix/boleto pendente: QR Code, copia e cola e link do boleto. */}
       {isPending && order?.payment && (
@@ -161,7 +204,7 @@ function SuccessContent() {
 
       <div className="flex flex-col gap-2 sm:flex-row">
         <Link
-          href="/account/orders"
+          href={isGuestOrder ? '/acompanhar-pedido' : '/account/orders'}
           className="flex h-11 items-center gap-2 rounded-xl gradient-brand px-6 text-sm font-medium text-navy-950 shadow-soft transition-all hover:shadow-glow"
         >
           <Package className="h-4 w-4" /> Acompanhar pedido
@@ -179,10 +222,8 @@ function SuccessContent() {
 
 export default function CheckoutSuccessPage() {
   return (
-    <AuthGuard>
-      <Suspense>
-        <SuccessContent />
-      </Suspense>
-    </AuthGuard>
+    <Suspense>
+      <SuccessContent />
+    </Suspense>
   );
 }

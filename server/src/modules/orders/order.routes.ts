@@ -1,12 +1,29 @@
 import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { validate } from '../../middlewares/validate.middleware';
 import { requireAdmin, requireAuth } from '../../middlewares/auth.middleware';
 import { orderService } from './order.service';
-import { checkoutSchema, shippingQuoteSchema, updateStatusSchema } from './order.schema';
+import {
+  checkoutSchema,
+  guestCheckoutSchema,
+  shippingQuoteSchema,
+  trackOrderSchema,
+  updateStatusSchema,
+} from './order.schema';
 import { quoteShipping } from './shipping.service';
 
 export const orderRoutes = Router();
+
+// Checkout como visitante é público: limite de tentativas para evitar
+// abuso (mesmo padrão do login: 15 min por janela).
+const guestCheckoutLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  message: { message: 'Muitas tentativas. Tente novamente em alguns minutos.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 orderRoutes.post('/shipping/quote', validate({ body: shippingQuoteSchema }), (req, res) => {
   res.json(quoteShipping(req.body.zipCode, req.body.subtotal));
@@ -15,6 +32,31 @@ orderRoutes.post('/shipping/quote', validate({ body: shippingQuoteSchema }), (re
 orderRoutes.post('/checkout', requireAuth, validate({ body: checkoutSchema }), async (req, res, next) => {
   try {
     res.status(201).json(await orderService.checkout(req.user!.sub, req.body));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// Checkout como visitante (prévia v2): sem login, sem conta. O pedido é
+// consultável depois por código + e-mail (GET /orders/track).
+orderRoutes.post(
+  '/checkout/guest',
+  guestCheckoutLimiter,
+  validate({ body: guestCheckoutSchema }),
+  async (req, res, next) => {
+    try {
+      res.status(201).json(await orderService.guestCheckout(req.body));
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Consulta pública de pedido por código + e-mail (visitante ou cliente).
+orderRoutes.get('/track', validate({ query: trackOrderSchema }), async (req, res, next) => {
+  try {
+    const { code, email } = req.query as unknown as z.infer<typeof trackOrderSchema>;
+    res.json(await orderService.trackOrder(code, email));
   } catch (err) {
     next(err);
   }

@@ -16,6 +16,16 @@ productRoutes.get('/', validate({ query: listProductsSchema }), async (req, res,
   }
 });
 
+// Opções dos filtros do catálogo (marcas e tamanhos presentes no catálogo
+// ativo). Antes de /:id para não ser capturado como id.
+productRoutes.get('/filters/options', async (_req, res, next) => {
+  try {
+    res.json(await productService.filterOptions());
+  } catch (err) {
+    next(err);
+  }
+});
+
 productRoutes.get('/slug/:slug', async (req, res, next) => {
   try {
     res.json(await productService.getBySlug(req.params.slug));

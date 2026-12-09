@@ -44,3 +44,12 @@ export function useCategories() {
     staleTime: 5 * 60 * 1000,
   });
 }
+
+/** Marcas e tamanhos do catálogo — opções do painel de filtros (prévia v2). */
+export function useFilterOptions() {
+  return useQuery({
+    queryKey: ['products', 'filter-options'],
+    queryFn: () => productService.filterOptions(),
+    staleTime: 5 * 60 * 1000,
+  });
+}

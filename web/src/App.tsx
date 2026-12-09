@@ -16,6 +16,7 @@ const ProductPage = lazy(() => import('@/pages/product'));
 const CartPage = lazy(() => import('@/pages/cart'));
 const CheckoutPage = lazy(() => import('@/pages/checkout'));
 const CheckoutSuccessPage = lazy(() => import('@/pages/checkout-success'));
+const TrackOrderPage = lazy(() => import('@/pages/track-order'));
 const LoginPage = lazy(() => import('@/pages/auth/login'));
 const RegisterPage = lazy(() => import('@/pages/auth/register'));
 const ForgotPasswordPage = lazy(() => import('@/pages/auth/forgot-password'));
@@ -101,6 +102,7 @@ export default function App() {
                 <Route path="/wishlist/:token" element={<SharedWishlistPage />} />
                 <Route path="/checkout" element={<CheckoutPage />} />
                 <Route path="/checkout/success" element={<CheckoutSuccessPage />} />
+                <Route path="/acompanhar-pedido" element={<TrackOrderPage />} />
 
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/register" element={<RegisterPage />} />

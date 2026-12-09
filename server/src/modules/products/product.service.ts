@@ -22,7 +22,39 @@ const productInclude = {
 } satisfies Prisma.ProductInclude;
 
 export const productService = {
+  /** Marcas e tamanhos presentes no catálogo ativo — alimenta o painel de filtros do front. */
+  async filterOptions() {
+    const [brands, sizes] = await Promise.all([
+      prisma.product.groupBy({
+        by: ['brand'],
+        where: { isActive: true, brand: { not: null } },
+        orderBy: { brand: 'asc' },
+      }),
+      prisma.product.groupBy({
+        by: ['size'],
+        where: { isActive: true, size: { not: null } },
+        orderBy: { size: 'asc' },
+      }),
+    ]);
+    return {
+      brands: brands.map((b) => b.brand).filter((b): b is string => Boolean(b)),
+      sizes: sizes.map((s) => s.size).filter((s): s is string => Boolean(s)),
+    };
+  },
+
   async list(query: ListProductsQuery, includeInactive = false) {
+    // Busca tolerante (prévia v2): tenta o Postgres (unaccent + pg_trgm)
+    // e cai para o ILIKE simples quando as extensões não estão disponíveis.
+    let searchIds: string[] | null = null;
+    let searchRank = new Map<string, number>();
+    if (query.search) {
+      const ids = await trigramSearchIds(query.search);
+      if (ids) {
+        searchIds = ids;
+        ids.forEach((id, i) => searchRank.set(id, i));
+      }
+    }
+
     const where: Prisma.ProductWhereInput = {
       ...(includeInactive ? {} : { isActive: true }),
       ...(query.category ? { category: { slug: query.category } } : {}),
@@ -33,14 +65,24 @@ export const productService = {
       ...(query.minPrice != null || query.maxPrice != null
         ? { price: { gte: query.minPrice, lte: query.maxPrice } }
         : {}),
+      ...(query.brand ? { brand: query.brand } : {}),
+      ...(query.size ? { size: query.size } : {}),
+      // "Chega amanhã": só produtos com prazo máximo de entrega <= 1 dia
+      // útil. Produtos sem prazo informado (NULL) ficam fora — nunca se
+      // inventa prazo. Hoje os produtos do Dropi levam 5 a 15 dias, então
+      // o filtro pode não retornar nada até haver produto com prazo curto.
+      ...(query.arrivesTomorrow ? { deliveryDaysMax: { lte: 1 } } : {}),
       ...(query.search
-        ? {
-            // SQLite LIKE is case-insensitive for ASCII by default
-            OR: [
-              { title: { contains: query.search } },
-              { description: { contains: query.search } },
-            ],
-          }
+        ? searchIds
+          ? { id: { in: searchIds } }
+          : {
+              // Fallback sem as extensões: ILIKE insensível a maiúsculas.
+              // (Sem unaccent, "tenis" não casa "tênis" — limitação conhecida.)
+              OR: [
+                { title: { contains: query.search, mode: 'insensitive' } },
+                { description: { contains: query.search, mode: 'insensitive' } },
+              ],
+            }
         : {}),
     };
 
@@ -55,7 +97,15 @@ export const productService = {
       prisma.product.count({ where }),
     ]);
 
-    return paginate(data, total, query);
+    // Relevância da busca: reordena a página pelo ranking de similaridade.
+    const ordered =
+      searchIds !== null
+        ? [...data].sort(
+            (a, b) => (searchRank.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (searchRank.get(b.id) ?? Number.MAX_SAFE_INTEGER)
+          )
+        : data;
+
+    return paginate(ordered, total, query);
   },
 
   async getBySlug(slug: string) {
@@ -186,4 +236,39 @@ async function uniqueSlug(title: string): Promise<string> {
     candidate = `${base}-${++i}`;
   }
   return candidate;
+}
+
+// Busca tolerante (Postgres): `unaccent` tira os acentos ("tênis" vira
+// "tenis") e o `pg_trgm` casa typos por similaridade de trigramas.
+// Devolve os ids na ordem de relevância, ou null quando as extensões não
+// estão disponíveis no banco — o chamador usa o ILIKE simples nesses casos.
+// A disponibilidade é memorizada após a primeira tentativa para não pagar
+// uma query falha em toda busca.
+let trigramAvailable: boolean | null = null;
+
+async function trigramSearchIds(term: string): Promise<string[] | null> {
+  if (trigramAvailable === false) return null;
+  try {
+    const rows = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT "id"
+      FROM "products"
+      WHERE "isActive" = true
+        AND (
+          unaccent(lower("title")) ILIKE '%' || unaccent(lower(${term})) || '%'
+          OR unaccent(lower("description")) ILIKE '%' || unaccent(lower(${term})) || '%'
+          OR word_similarity(unaccent(lower("title")), unaccent(lower(${term}))) > 0.4
+          OR word_similarity(unaccent(lower("description")), unaccent(lower(${term}))) > 0.4
+        )
+      ORDER BY GREATEST(
+        word_similarity(unaccent(lower("title")), unaccent(lower(${term}))),
+        word_similarity(unaccent(lower("description")), unaccent(lower(${term})))
+      ) DESC
+      LIMIT 500
+    `;
+    trigramAvailable = true;
+    return rows.map((r) => r.id);
+  } catch {
+    trigramAvailable = false;
+    return null;
+  }
 }

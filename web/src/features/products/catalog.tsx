@@ -23,6 +23,9 @@ function parseFilters(params: URLSearchParams): ProductFilters {
     inStock: params.get('inStock') === 'true' || undefined,
     onSale: params.get('onSale') === 'true' || undefined,
     featured: params.get('featured') === 'true' || undefined,
+    brand: params.get('brand') ?? undefined,
+    size: params.get('size') ?? undefined,
+    arrivesTomorrow: params.get('arrivesTomorrow') === 'true' || undefined,
     sort: (params.get('sort') as ProductFilters['sort']) ?? 'newest',
   };
 }
@@ -77,6 +80,10 @@ export function Catalog() {
     if (filters.onSale) chips.push({ key: 'onSale', label: 'Em promoção', clear: { onSale: undefined } });
     if (filters.inStock) chips.push({ key: 'inStock', label: 'Em estoque', clear: { inStock: undefined } });
     if (filters.featured) chips.push({ key: 'featured', label: 'Destaques', clear: { featured: undefined } });
+    if (filters.brand) chips.push({ key: 'brand', label: filters.brand, clear: { brand: undefined } });
+    if (filters.size) chips.push({ key: 'size', label: filters.size, clear: { size: undefined } });
+    if (filters.arrivesTomorrow)
+      chips.push({ key: 'arrivesTomorrow', label: 'Chega amanhã', clear: { arrivesTomorrow: undefined } });
     return chips;
   }, [filters, categories]);
 
@@ -176,17 +183,19 @@ export function Catalog() {
             <EmptyState
               icon={PackageSearch}
               title={
-                filters.search || filters.category || filters.onSale || filters.featured || filters.minPrice != null || filters.maxPrice != null || filters.minRating != null
+                filters.search || filters.category || filters.onSale || filters.featured || filters.minPrice != null || filters.maxPrice != null || filters.minRating != null || filters.brand || filters.size || filters.arrivesTomorrow
                   ? 'Nenhum produto encontrado'
                   : 'Novos produtos chegando'
               }
               description={
-                filters.search || filters.category || filters.onSale || filters.featured || filters.minPrice != null || filters.maxPrice != null || filters.minRating != null
-                  ? 'Tente ajustar os filtros ou buscar por outro termo.'
-                  : 'Estamos selecionando os primeiros produtos reais para a loja. Volte em breve — nada aqui é de demonstração.'
+                filters.arrivesTomorrow
+                  ? 'Nenhum produto com entrega para amanhã por enquanto — os produtos atuais levam de 5 a 15 dias úteis. Tente sem esse filtro.'
+                  : filters.search || filters.category || filters.onSale || filters.featured || filters.minPrice != null || filters.maxPrice != null || filters.minRating != null || filters.brand || filters.size
+                    ? 'Tente ajustar os filtros ou buscar por outro termo.'
+                    : 'Estamos selecionando os primeiros produtos reais para a loja. Volte em breve — nada aqui é de demonstração.'
               }
               action={
-                filters.search || filters.category || filters.onSale || filters.featured || filters.minPrice != null || filters.maxPrice != null || filters.minRating != null ? (
+                filters.search || filters.category || filters.onSale || filters.featured || filters.minPrice != null || filters.maxPrice != null || filters.minRating != null || filters.brand || filters.size || filters.arrivesTomorrow ? (
                   <Button variant="outline" onClick={clearFilters}>
                     Limpar filtros
                   </Button>

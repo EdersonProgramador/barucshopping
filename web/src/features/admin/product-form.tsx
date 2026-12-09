@@ -25,6 +25,11 @@ const productSchema = z.object({
   tags: z.string(),
   isFeatured: z.boolean(),
   isActive: z.boolean(),
+  // Prévia v2 (opcionais — backfill de marca/tamanho/prazo).
+  brand: z.string().max(80).optional(),
+  size: z.string().max(40).optional(),
+  deliveryDaysMin: z.coerce.number().int().min(0).max(365).optional(),
+  deliveryDaysMax: z.coerce.number().int().min(0).max(365).optional(),
 });
 
 type ProductFormValues = z.infer<typeof productSchema>;
@@ -54,6 +59,10 @@ export function ProductForm({ product }: { product?: Product }) {
           tags: product.tags.join(', '),
           isFeatured: product.isFeatured,
           isActive: product.isActive,
+          brand: product.brand ?? '',
+          size: product.size ?? '',
+          deliveryDaysMin: product.deliveryDaysMin ?? undefined,
+          deliveryDaysMax: product.deliveryDaysMax ?? undefined,
         }
       : { discount: 0, stock: 0, tags: '', isFeatured: false, isActive: true },
   });
@@ -111,6 +120,10 @@ export function ProductForm({ product }: { product?: Product }) {
         .filter(Boolean),
       isFeatured: values.isFeatured,
       isActive: values.isActive,
+      brand: values.brand?.trim() || null,
+      size: values.size?.trim() || null,
+      deliveryDaysMin: values.deliveryDaysMin ?? null,
+      deliveryDaysMax: values.deliveryDaysMax ?? null,
       images,
     });
   }
@@ -159,6 +172,40 @@ export function ProductForm({ product }: { product?: Product }) {
           label="Tags (separadas por vírgula)"
           placeholder="fone, bluetooth, audio"
           {...register('tags')}
+        />
+      </div>
+
+      {/* Marca, tamanho e prazo (prévia v2) — alimentam os filtros e o card. */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Input
+          label="Marca (opcional)"
+          placeholder="Calvin Klein, Paco Rabanne…"
+          error={errors.brand?.message}
+          {...register('brand')}
+        />
+        <Input
+          label="Tamanho (opcional)"
+          placeholder="200 ml, 100 ml, Único…"
+          error={errors.size?.message}
+          {...register('size')}
+        />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Input
+          label="Prazo mín. de entrega (dias úteis, opcional)"
+          type="number"
+          min="0"
+          placeholder="5"
+          error={errors.deliveryDaysMin?.message}
+          {...register('deliveryDaysMin')}
+        />
+        <Input
+          label="Prazo máx. de entrega (dias úteis, opcional)"
+          type="number"
+          min="0"
+          placeholder="15"
+          error={errors.deliveryDaysMax?.message}
+          {...register('deliveryDaysMax')}
         />
       </div>
 

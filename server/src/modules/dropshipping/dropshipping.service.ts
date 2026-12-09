@@ -215,6 +215,15 @@ export const dropshippingService = {
       );
     }
 
+    // Nome do destinatário: da conta (pedido logado) ou de guestName
+    // (pedido de visitante, sem conta).
+    const recipientName = order.user?.name ?? order.guestName ?? '';
+    if (!recipientName) {
+      throw ApiError.badRequest(
+        'Nome do destinatário não encontrado no pedido — não é possível enviar ao fornecedor.',
+      );
+    }
+
     const items = order.items as FulfillItem[];
     const dropshipItems = items.filter(isDropshipItem);
     if (dropshipItems.length === 0) {
@@ -245,7 +254,7 @@ export const dropshippingService = {
           quantity: i.quantity,
         })),
         shipTo: {
-          name: order.user.name,
+          name: recipientName,
           country: 'BR',
           state: String(address.state ?? ''),
           city: String(address.city ?? ''),
@@ -445,6 +454,15 @@ export const dropshippingService = {
       );
     }
 
+    // Nome do destinatário: da conta (pedido logado) ou de guestName
+    // (pedido de visitante, sem conta).
+    const recipientName = order.user?.name ?? order.guestName ?? '';
+    if (!recipientName) {
+      throw ApiError.badRequest(
+        'Nome do destinatário não encontrado no pedido — não é possível enviar ao fornecedor.',
+      );
+    }
+
     const items = order.items as FulfillItem[];
     const dropifyItems = items.filter(isDropifyItem);
     if (dropifyItems.length === 0) {
@@ -465,7 +483,7 @@ export const dropshippingService = {
         quantity: i.quantity,
       })),
       shipTo: {
-        name: order.user.name,
+        name: recipientName,
         ...(typeof address.cpf === 'string' ? { cpf: address.cpf } : {}),
         country: 'BR',
         state: String(address.state ?? ''),

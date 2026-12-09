@@ -37,6 +37,12 @@ export interface Product {
   tags: string[];
   isFeatured: boolean;
   isActive: boolean;
+  // Prévia v2: marca, tamanho e prazo de entrega (dropshipping) — nulos
+  // até o backfill; o card exibe só quando informados.
+  brand: string | null;
+  size: string | null;
+  deliveryDaysMin: number | null;
+  deliveryDaysMax: number | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -171,7 +177,11 @@ export interface Order {
   items: OrderItem[];
   payment: Payment | null;
   createdAt: string;
-  user?: Pick<User, 'id' | 'name' | 'email'>;
+  user?: Pick<User, 'id' | 'name' | 'email'> | null;
+  // Compra como visitante (prévia v2): sem conta — user é nulo e os dados
+  // do comprador ficam aqui.
+  guestName?: string | null;
+  guestEmail?: string | null;
 }
 
 export interface ShippingOption {

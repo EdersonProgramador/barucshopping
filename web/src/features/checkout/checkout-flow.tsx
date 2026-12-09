@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Image from '@/components/common/image';
+import Link from '@/components/common/link';
 import { useRouter } from '@/lib/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -15,7 +16,8 @@ import {
   Truck,
 } from 'lucide-react';
 import { addressService } from '@/services/account.service';
-import { orderService, type CheckoutInput } from '@/services/order.service';
+import { orderService, type CheckoutInput, type GuestCheckoutInput } from '@/services/order.service';
+import { useAuth } from '@/hooks/use-auth';
 import { paymentService } from '@/services/payment.service';
 import { createCardToken } from '@/lib/mercadopago';
 import { useCartStore, selectCartSubtotal } from '@/stores/cart-store';
@@ -27,6 +29,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AddressForm } from './address-form';
+import { GuestDetailsForm, emptyGuestDetails, isGuestDetailsValid } from './guest-form';
 import { CouponInput } from '@/features/cart/coupon-input';
 import type { PaymentMethod, ShippingOption } from '@/types';
 
@@ -45,6 +48,11 @@ const paymentMethods: { id: PaymentMethod; label: string; icon: typeof CreditCar
 export function CheckoutFlow() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { user, hydrated } = useAuth();
+  // Compra como visitante (prévia v2): sem login, sem conta. Quem está
+  // logado continua no fluxo antigo, com os endereços salvos.
+  const isGuest = !user;
+  const [guest, setGuest] = useState(emptyGuestDetails);
   const [step, setStep] = useState(0);
   const [addressId, setAddressId] = useState<string | null>(null);
   const [showAddressForm, setShowAddressForm] = useState(false);
@@ -75,6 +83,8 @@ export function CheckoutFlow() {
   const { data: addresses, isLoading: loadingAddresses } = useQuery({
     queryKey: ['addresses'],
     queryFn: () => addressService.list(),
+    // Visitante não tem endereços salvos — a rota exige login.
+    enabled: !isGuest,
   });
 
   // Preselect the default address
@@ -87,10 +97,14 @@ export function CheckoutFlow() {
 
   const selectedAddress = addresses?.find((a) => a.id === addressId) ?? null;
 
+  // CEP da cotação de frete: do endereço salvo (logado) ou do formulário
+  // do visitante.
+  const quoteZipCode = isGuest ? guest.zipCode : selectedAddress?.zipCode;
+
   const { data: shippingOptions, isLoading: loadingShipping } = useQuery({
-    queryKey: ['shipping', selectedAddress?.zipCode, subtotal - discount],
-    queryFn: () => orderService.quoteShipping(selectedAddress!.zipCode, subtotal - discount),
-    enabled: Boolean(selectedAddress) && step >= 1,
+    queryKey: ['shipping', quoteZipCode, subtotal - discount],
+    queryFn: () => orderService.quoteShipping(quoteZipCode!, subtotal - discount),
+    enabled: Boolean(quoteZipCode) && step >= 1,
   });
 
   const selectedShipping = shippingOptions?.find((o) => o.id === shippingId) ?? null;
@@ -105,34 +119,54 @@ export function CheckoutFlow() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  function handleCheckoutSuccess(order: { id: string; code: string; status: string }, guestMode: boolean, guestEmail?: string) {
+    // A conversão só vale quando o pagamento foi aprovado: um pedido
+    // PENDING (Pix/boleto aguardando pagamento) não é uma venda paga.
+    if (order.status === 'PAID') {
+      trackPurchase(
+        order.id,
+        total,
+        items.map((i) => ({
+          id: i.product.id,
+          name: i.product.title,
+          priceCents: finalPrice(i.product),
+          quantity: i.quantity,
+        })),
+      );
+    }
+    clear();
+    // Stock changed server-side — refresh every product view immediately
+    queryClient.invalidateQueries({ queryKey: ['products'] });
+    queryClient.invalidateQueries({ queryKey: ['product'] });
+    if (guestMode && guestEmail) {
+      // O visitante acompanha o pedido por código + e-mail — o e-mail fica
+      // na sessão desta aba para a tela de sucesso buscar o pedido.
+      sessionStorage.setItem('baruc-guest-email', guestEmail);
+      router.push(`/checkout/success?order=${order.id}&guest=1&code=${order.code}`);
+    } else {
+      router.push(`/checkout/success?order=${order.id}`);
+    }
+  }
+
   const checkout = useMutation({
     mutationFn: (input: CheckoutInput) => orderService.checkout(input),
-    onSuccess: (order) => {
-      // A conversão só vale quando o pagamento foi aprovado: um pedido
-      // PENDING (Pix/boleto aguardando pagamento) não é uma venda paga.
-      if (order.status === 'PAID') {
-        trackPurchase(
-          order.id,
-          total,
-          items.map((i) => ({
-            id: i.product.id,
-            name: i.product.title,
-            priceCents: finalPrice(i.product),
-            quantity: i.quantity,
-          })),
-        );
-      }
-      clear();
-      // Stock changed server-side — refresh every product view immediately
-      queryClient.invalidateQueries({ queryKey: ['products'] });
-      queryClient.invalidateQueries({ queryKey: ['product'] });
-      router.push(`/checkout/success?order=${order.id}`);
-    },
+    onSuccess: (order) => handleCheckoutSuccess(order, false),
+    onError: (error) => toast.error('Pagamento não aprovado', getApiErrorMessage(error)),
+  });
+
+  const guestCheckout = useMutation({
+    mutationFn: (input: GuestCheckoutInput) => orderService.guestCheckout(input),
+    onSuccess: (order) => handleCheckoutSuccess(order, true, guest.email.trim()),
     onError: (error) => toast.error('Pagamento não aprovado', getApiErrorMessage(error)),
   });
 
   const canConfirm = useMemo(() => {
-    if (!addressId || !shippingId) return false;
+    if (isGuest) {
+      if (!isGuestDetailsValid(guest)) return false;
+    } else if (!addressId) {
+      return false;
+    }
+    if (!shippingId) return false;
     if (method === 'CREDIT_CARD') {
       if (cardNumber.replace(/\s/g, '').length !== 16) return false;
       // Real mode needs the full card data to tokenize (MP.js) + CPF.
@@ -147,10 +181,11 @@ export function CheckoutFlow() {
       return true;
     }
     return true;
-  }, [addressId, shippingId, method, cardNumber, isRealPayments, cardHolder, cardExpiry, cardCvv, payerCpf]);
+  }, [isGuest, guest, addressId, shippingId, method, cardNumber, isRealPayments, cardHolder, cardExpiry, cardCvv, payerCpf]);
 
   async function handleConfirm() {
-    if (!canConfirm || !shippingId || !addressId) return;
+    if (!canConfirm || !shippingId) return;
+    if (!isGuest && !addressId) return;
 
     // Real card payment: tokenize in the browser first. The server only
     // ever receives the token — never the number, expiry or CVV.
@@ -177,20 +212,60 @@ export function CheckoutFlow() {
       }
     }
 
+    const payment = {
+      method,
+      ...(method === 'CREDIT_CARD'
+        ? cardToken
+          ? { cardToken, cardHolder, installments, payerCpf: payerCpf.replace(/\D/g, '') }
+          : { cardNumber: cardNumber.replace(/\s/g, ''), cardHolder }
+        : {}),
+    };
+
+    if (isGuest) {
+      guestCheckout.mutate({
+        items: items.map((i) => ({ productId: i.product.id, quantity: i.quantity })),
+        guest: {
+          name: guest.name.trim(),
+          email: guest.email.trim(),
+          phone: guest.phone,
+        },
+        address: {
+          label: guest.label.trim() || 'Casa',
+          zipCode: guest.zipCode,
+          street: guest.street.trim(),
+          number: guest.number.trim(),
+          complement: guest.complement.trim() || undefined,
+          district: guest.district.trim(),
+          city: guest.city.trim(),
+          state: guest.state.trim().toUpperCase(),
+          phone: guest.phone,
+        },
+        shippingMethod: shippingId,
+        couponCode: coupon?.code,
+        payment,
+      });
+      return;
+    }
+
     checkout.mutate({
       items: items.map((i) => ({ productId: i.product.id, quantity: i.quantity })),
-      addressId,
+      addressId: addressId!,
       shippingMethod: shippingId,
       couponCode: coupon?.code,
-      payment: {
-        method,
-        ...(method === 'CREDIT_CARD'
-          ? cardToken
-            ? { cardToken, cardHolder, installments, payerCpf: payerCpf.replace(/\D/g, '') }
-            : { cardNumber: cardNumber.replace(/\s/g, ''), cardHolder }
-          : {}),
-      },
+      payment,
     });
+  }
+
+  // Enquanto a sessão hidrata, não dá para saber se é visitante ou
+  // logado — sem isso o formulário de visitante piscaria para quem tem
+  // conta. O carregamento é o mesmo do AuthGuard. (Depois de todos os
+  // hooks — um retorno antecipado antes deles quebraria o React.)
+  if (!hydrated) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center" role="status" aria-label="Carregando">
+        <Skeleton className="h-64 w-full max-w-2xl" />
+      </div>
+    );
   }
 
   return (
@@ -222,7 +297,9 @@ export function CheckoutFlow() {
                   >
                     {done ? <Check className="h-3.5 w-3.5" /> : s.id + 1}
                   </span>
-                  <span className="hidden sm:inline">{s.label}</span>
+                  <span className="hidden sm:inline">
+                    {s.id === 0 && isGuest ? 'Seus dados' : s.label}
+                  </span>
                 </button>
                 {index < steps.length - 1 && <span className="h-px flex-1 bg-border" aria-hidden />}
               </li>
@@ -230,10 +307,35 @@ export function CheckoutFlow() {
           })}
         </ol>
 
-        {/* Step 0 — Address */}
+        {/* Step 0 — Dados e endereço (visitante) ou endereço salvo (logado) */}
         {step === 0 && (
-          <section aria-label="Escolha o endereço" className="space-y-4">
-            {loadingAddresses && <Skeleton className="h-24 w-full" />}
+          <section
+            aria-label={isGuest ? 'Seus dados e endereço' : 'Escolha o endereço'}
+            className="space-y-4"
+          >
+            {isGuest ? (
+              <>
+                <GuestDetailsForm value={guest} onChange={setGuest} />
+                <p className="text-sm text-muted-foreground">
+                  Já tem conta?{' '}
+                  <Link href="/login?next=/checkout" className="font-medium text-brand-600 underline-offset-2 hover:underline dark:text-brand-400">
+                    Entrar
+                  </Link>{' '}
+                  para usar seus endereços salvos e ganhar pontos.
+                </p>
+                <div className="pt-2">
+                  <Button
+                    size="lg"
+                    disabled={!isGuestDetailsValid(guest)}
+                    onClick={() => setStep(1)}
+                  >
+                    Continuar para o frete
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                {loadingAddresses && <Skeleton className="h-24 w-full" />}
 
             {addresses?.map((address) => (
               <button
@@ -297,6 +399,8 @@ export function CheckoutFlow() {
                 Continuar para o frete
               </Button>
             </div>
+              </>
+            )}
           </section>
         )}
 
@@ -492,7 +596,7 @@ export function CheckoutFlow() {
               <Button
                 size="lg"
                 disabled={!canConfirm}
-                isLoading={checkout.isPending}
+                isLoading={checkout.isPending || guestCheckout.isPending}
                 onClick={handleConfirm}
               >
                 Confirmar pedido · {formatPrice(total)}

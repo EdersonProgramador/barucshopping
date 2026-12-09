@@ -12,6 +12,10 @@ export interface ProductFilters {
   inStock?: boolean;
   featured?: boolean;
   onSale?: boolean;
+  // Prévia v2: marca, tamanho e "chega amanhã" (entrega em até 1 dia útil).
+  brand?: string;
+  size?: string;
+  arrivesTomorrow?: boolean;
   sort?: 'newest' | 'price_asc' | 'price_desc' | 'rating' | 'bestselling' | 'discount';
 }
 
@@ -128,6 +132,18 @@ export const productService = {
       return [];
     }
   },
+
+  /** Marcas e tamanhos presentes no catálogo — opções do painel de filtros. */
+  async filterOptions() {
+    try {
+      const { data } = await api.get<{ brands: string[]; sizes: string[] }>(
+        '/products/filters/options'
+      );
+      return data;
+    } catch {
+      return { brands: [], sizes: [] };
+    }
+  },
 };
 
 export interface UpsertProductInput {
@@ -141,6 +157,11 @@ export interface UpsertProductInput {
   tags: string[];
   isFeatured: boolean;
   isActive: boolean;
+  // Prévia v2 (opcionais — backfill depois do deploy).
+  brand?: string | null;
+  size?: string | null;
+  deliveryDaysMin?: number | null;
+  deliveryDaysMax?: number | null;
 }
 
 export const adminProductService = {

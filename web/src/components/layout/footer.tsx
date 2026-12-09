@@ -35,6 +35,7 @@ const sections = [
       { label: 'Política de privacidade', href: '/privacidade' },
       { label: 'Termos de uso', href: '/termos' },
       { label: 'Trocas e devoluções', href: '/trocas-e-devolucoes' },
+      { label: 'Acompanhar pedido', href: '/acompanhar-pedido' },
     ],
   },
 ];

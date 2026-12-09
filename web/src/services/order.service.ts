@@ -18,6 +18,25 @@ export interface CheckoutInput {
   };
 }
 
+export interface GuestCheckoutInput {
+  items: { productId: string; quantity: number }[];
+  guest: { name: string; email: string; phone: string };
+  address: {
+    label?: string;
+    zipCode: string;
+    street: string;
+    number: string;
+    complement?: string;
+    district: string;
+    city: string;
+    state: string;
+    phone: string;
+  };
+  shippingMethod: 'standard' | 'express' | 'priority';
+  couponCode?: string;
+  payment: CheckoutInput['payment'];
+}
+
 export const orderService = {
   async quoteShipping(zipCode: string, subtotal: number) {
     const { data } = await api.post<ShippingOption[]>('/orders/shipping/quote', {
@@ -34,6 +53,18 @@ export const orderService = {
 
   async checkout(input: CheckoutInput) {
     const { data } = await api.post<Order>('/orders/checkout', input);
+    return data;
+  },
+
+  /** Checkout como visitante (prévia v2): sem login, sem conta. */
+  async guestCheckout(input: GuestCheckoutInput) {
+    const { data } = await api.post<Order>('/orders/checkout/guest', input);
+    return data;
+  },
+
+  /** Consulta de pedido por código + e-mail (visitante ou cliente). */
+  async trackOrder(code: string, email: string) {
+    const { data } = await api.get<Order>('/orders/track', { params: { code, email } });
     return data;
   },
 

@@ -127,6 +127,14 @@ model Product {
   dropifyProductId   String?
   dropshipEnabled    Boolean   @default(false)
 
+  // Marca e tamanho (filtros da prévia v2) — nulos até o backfill.
+  brand           String?
+  size            String?
+  // Prazo de entrega em dias úteis (dropshipping) — nulo = sem prazo
+  // informado; o front não exibe prazo inventado.
+  deliveryDaysMin Int?
+  deliveryDaysMax Int?
+
   reviews       Review[]
   orderItems    OrderItem[]
   cartItems     CartItem[]
@@ -139,6 +147,7 @@ model Product {
   @@index([supplierId])
   @@index([aliexpressProductId])
   @@index([dropifyProductId])
+  @@index([brand])
   @@map("products")
 }
 
@@ -296,8 +305,14 @@ model Address {
 model Order {
   id              String      @id @default(cuid())
   code            String      @unique
-  userId          String
-  user            User        @relation(fields: [userId], references: [id])
+  // Compra como visitante (prévia v2): sem conta — userId nulo e os dados
+  // do comprador ficam em guest*. Pedido de visitante é consultável por
+  // código + e-mail (GET /orders/track).
+  userId          String?
+  user            User?       @relation(fields: [userId], references: [id])
+  guestName       String?
+  guestEmail      String?
+  guestPhone      String?
   status          String      @default("PENDING")
   subtotal        Int
   discount        Int         @default(0)
@@ -317,6 +332,7 @@ model Order {
   updatedAt       DateTime    @updatedAt
 
   @@index([userId])
+  @@index([guestEmail])
   @@map("orders")
 }
 
