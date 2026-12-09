@@ -256,12 +256,15 @@ async function trigramSearchIds(term: string): Promise<string[] | null> {
         AND (
           unaccent(lower("title")) ILIKE '%' || unaccent(lower(${term})) || '%'
           OR unaccent(lower("description")) ILIKE '%' || unaccent(lower(${term})) || '%'
-          OR word_similarity(unaccent(lower("title")), unaccent(lower(${term}))) > 0.4
-          OR word_similarity(unaccent(lower("description")), unaccent(lower(${term}))) > 0.4
+          OR unaccent(lower("brand")) ILIKE '%' || unaccent(lower(${term})) || '%'
+          OR word_similarity(unaccent(lower(${term})), unaccent(lower("title"))) > 0.4
+          OR word_similarity(unaccent(lower(${term})), unaccent(lower("description"))) > 0.4
+          OR word_similarity(unaccent(lower(${term})), unaccent(lower("brand"))) > 0.4
         )
       ORDER BY GREATEST(
-        word_similarity(unaccent(lower("title")), unaccent(lower(${term}))),
-        word_similarity(unaccent(lower("description")), unaccent(lower(${term})))
+        word_similarity(unaccent(lower(${term})), unaccent(lower("title"))),
+        word_similarity(unaccent(lower(${term})), unaccent(lower("description"))),
+        word_similarity(unaccent(lower(${term})), unaccent(lower("brand")))
       ) DESC
       LIMIT 500
     `;
