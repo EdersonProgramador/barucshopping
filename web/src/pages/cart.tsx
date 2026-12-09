@@ -1,6 +1,6 @@
 import Image from '@/components/common/image';
 import Link from '@/components/common/link';
-import { ArrowRight, BookmarkPlus, ShoppingBag, Trash2, Undo2 } from 'lucide-react';
+import { ArrowRight, BookmarkPlus, RotateCcw, ShieldCheck, ShoppingBag, Trash2, Truck, Undo2 } from 'lucide-react';
 import { useCartStore, selectCartSubtotal } from '@/stores/cart-store';
 import { finalPrice, formatPrice } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
@@ -188,6 +188,17 @@ export default function CartPage() {
           <Button size="lg" className="w-full" onClick={() => router.push('/checkout')}>
             Finalizar compra <ArrowRight className="h-4 w-4" />
           </Button>
+          <ul className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 text-[11px] text-muted-foreground">
+            <li className="flex items-center gap-1.5">
+              <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" aria-hidden /> Compra segura
+            </li>
+            <li className="flex items-center gap-1.5">
+              <RotateCcw className="h-3.5 w-3.5 text-brand-500" aria-hidden /> Troca grátis em 30 dias
+            </li>
+            <li className="flex items-center gap-1.5">
+              <Truck className="h-3.5 w-3.5 text-brand-500" aria-hidden /> Envio em até 24h úteis
+            </li>
+          </ul>
           <Link
             href="/products"
             className="block text-center text-sm text-muted-foreground transition-colors hover:text-foreground"

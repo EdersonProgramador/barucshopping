@@ -13,7 +13,7 @@ const BG = '/bg-promo.mp4';
 const perks = [
   { icon: Truck, title: 'Frete grátis sempre', text: 'Em todo pedido, sem valor mínimo.' },
   { icon: Percent, title: 'Acesso antecipado', text: '24h na frente em toda promoção.' },
-  { icon: Crown, title: 'Drops exclusivos', text: 'Produtos que não chegam à loja aberta.' },
+  { icon: Crown, title: 'Ofertas exclusivas', text: 'Ofertas que não chegam à loja aberta.' },
   { icon: Sparkles, title: 'Aniversário premiado', text: 'Cupom de presente todo ano.' },
 ];
 
@@ -121,7 +121,7 @@ export function PromoBanner() {
             <SplitReveal text="Quem é membro" stagger={0.06} />
             <br />
             <span className="text-brand-400">
-              <SplitReveal text="joga em outro nível" stagger={0.06} delay={0.25} />
+              <SplitReveal text="compra em outro nível" stagger={0.06} delay={0.25} />
             </span>
           </h2>
 

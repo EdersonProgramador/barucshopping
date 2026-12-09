@@ -115,6 +115,9 @@ export interface Address {
   city: string;
   state: string;
   zipCode: string;
+  // Telefone do destinatário (só dígitos, DDD + número). Obrigatório no
+  // checkout: o fornecedor exige telefone para criar o pedido.
+  phone: string | null;
   isDefault: boolean;
 }
 
@@ -138,6 +141,17 @@ export interface Payment {
   amount: number;
   cardLast4: string | null;
   paidAt: string | null;
+  /** Real gateway (Mercado Pago) — null for the simulated payment. */
+  gateway?: string | null;
+  gatewayPaymentId?: string | null;
+  /** Pix copia e cola. */
+  pixQrCode?: string | null;
+  /** QR Code image (base64 PNG, no data-URI prefix). */
+  pixQrCodeBase64?: string | null;
+  /** Boleto / ticket URL. */
+  boletoUrl?: string | null;
+  /** When the Pix/boleto expires. */
+  expiresAt?: string | null;
 }
 
 export interface Order {
@@ -151,6 +165,9 @@ export interface Order {
   couponCode: string | null;
   shippingMethod: string;
   shippingAddress: Omit<Address, 'id' | 'isDefault'>;
+  // Rastreio manual (fluxo Dropi): preenchido pelo admin ao enviar o pedido.
+  trackingNumber: string | null;
+  carrier: string | null;
   items: OrderItem[];
   payment: Payment | null;
   createdAt: string;

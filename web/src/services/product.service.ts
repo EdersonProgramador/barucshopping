@@ -1,13 +1,4 @@
 import { api } from '@/lib/api';
-import {
-  demoCategories,
-  demoGetById,
-  demoGetBySlug,
-  demoListProducts,
-  demoPriceHistory,
-  demoRelated,
-  shouldUseDemoCatalog,
-} from '@/lib/demo-store';
 import type { Category, Paginated, Product, RatingBucket, Review } from '@/types';
 
 export interface ProductFilters {
@@ -30,24 +21,27 @@ function toParams(filters: ProductFilters) {
   );
 }
 
-async function withDemoFallback<T>(live: () => Promise<T>, demo: () => T): Promise<T> {
-  if (shouldUseDemoCatalog()) return demo();
-  try {
-    return await live();
-  } catch {
-    return demo();
-  }
+function emptyPage<T>(filters: ProductFilters): Paginated<T> {
+  return {
+    data: [],
+    meta: { page: filters.page ?? 1, limit: filters.limit ?? 12, total: 0, totalPages: 1, hasNextPage: false },
+  };
 }
 
+/**
+ * No demo fallback: a loja só mostra produtos reais vindos da API.
+ * Se a API estiver fora do ar, as listagens devolvem catálogo vazio
+ * (estado "Novos produtos chegando") em vez de produtos fictícios.
+ * Buscas por um produto específico continuam lançando 404.
+ */
 export const productService = {
   async list(filters: ProductFilters = {}) {
-    return withDemoFallback(
-      async () => {
-        const { data } = await api.get<Paginated<Product>>('/products', { params: toParams(filters) });
-        return data;
-      },
-      () => demoListProducts(filters)
-    );
+    try {
+      const { data } = await api.get<Paginated<Product>>('/products', { params: toParams(filters) });
+      return data;
+    } catch {
+      return emptyPage<Product>(filters);
+    }
   },
 
   async listAdmin(filters: ProductFilters = {}) {
@@ -58,48 +52,32 @@ export const productService = {
   },
 
   async getBySlug(slug: string) {
-    return withDemoFallback(
-      async () => {
-        const { data } = await api.get<Product>(`/products/slug/${slug}`);
-        return data;
-      },
-      () => demoGetBySlug(slug)
-    );
+    const { data } = await api.get<Product>(`/products/slug/${slug}`);
+    return data;
   },
 
   async getById(id: string) {
-    return withDemoFallback(
-      async () => {
-        const { data } = await api.get<Product>(`/products/${id}`);
-        return data;
-      },
-      () => demoGetById(id)
-    );
+    const { data } = await api.get<Product>(`/products/${id}`);
+    return data;
   },
 
   async related(slug: string) {
-    return withDemoFallback(
-      async () => {
-        const { data } = await api.get<Product[]>(`/products/slug/${slug}/related`);
-        return data;
-      },
-      () => demoRelated(slug)
-    );
+    try {
+      const { data } = await api.get<Product[]>(`/products/slug/${slug}/related`);
+      return data;
+    } catch {
+      return [];
+    }
   },
 
   async priceHistory(id: string, days: 30 | 90 | 365) {
-    return withDemoFallback(
-      async () => {
-        const { data } = await api.get<{
-          data: { date: string; price: number }[];
-          current: number;
-          lowest90: number;
-          isLowest: boolean;
-        }>(`/products/${id}/price-history`, { params: { days } });
-        return data;
-      },
-      () => demoPriceHistory(id, days)
-    );
+    const { data } = await api.get<{
+      data: { date: string; price: number }[];
+      current: number;
+      lowest90: number;
+      isLowest: boolean;
+    }>(`/products/${id}/price-history`, { params: { days } });
+    return data;
   },
 
   async reviews(productId: string, page = 1, sort: 'recent' | 'helpful' | 'rating' = 'recent') {
@@ -143,13 +121,12 @@ export const productService = {
   },
 
   async categories() {
-    return withDemoFallback(
-      async () => {
-        const { data } = await api.get<Category[]>('/categories');
-        return data;
-      },
-      () => demoCategories()
-    );
+    try {
+      const { data } = await api.get<Category[]>('/categories');
+      return data;
+    } catch {
+      return [];
+    }
   },
 };
 

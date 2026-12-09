@@ -10,6 +10,11 @@ export interface CheckoutInput {
     method: 'CREDIT_CARD' | 'PIX' | 'BOLETO';
     cardNumber?: string;
     cardHolder?: string;
+    /** Real mode only: card token from MercadoPago.js (see lib/mercadopago.ts). */
+    cardToken?: string;
+    installments?: number;
+    /** Real mode only: buyer CPF (digits only), required for card payments. */
+    payerCpf?: string;
   };
 }
 
@@ -57,8 +62,12 @@ export const orderService = {
     return data;
   },
 
-  async updateStatus(id: string, status: OrderStatus) {
-    const { data } = await api.patch<Order>(`/orders/${id}/status`, { status });
+  async updateStatus(
+    id: string,
+    status: OrderStatus,
+    tracking?: { trackingNumber?: string; carrier?: string },
+  ) {
+    const { data } = await api.patch<Order>(`/orders/${id}/status`, { status, ...tracking });
     return data;
   },
 };

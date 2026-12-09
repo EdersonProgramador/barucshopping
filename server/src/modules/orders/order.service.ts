@@ -7,6 +7,10 @@ import { computeCouponDiscount, findValidCoupon } from '../coupons/coupon.servic
 import { findShippingOption } from './shipping.service';
 import { awardPoints, POINTS } from '../loyalty/loyalty.service';
 import { notify } from '../notifications/notification.service';
+import {
+  resolvePaymentProvider,
+  type CreatedPayment,
+} from '../payments/payment.provider';
 import type { CheckoutInput } from './order.schema';
 
 const orderInclude = {
@@ -18,24 +22,21 @@ function generateOrderCode(): string {
   return `BS-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
 }
 
-/**
- * Simulated payment gateway. Deterministic so it can be demoed:
- * a card number ending in 0000 is declined; everything else is approved.
- */
-function processFakePayment(input: CheckoutInput['payment']): {
-  approved: boolean;
-  transactionId: string;
-} {
-  const approved = !(input.method === 'CREDIT_CARD' && input.cardNumber?.endsWith('0000'));
-  return { approved, transactionId: `txn_${crypto.randomBytes(10).toString('hex')}` };
-}
-
 export const orderService = {
   async checkout(userId: string, input: CheckoutInput) {
     const address = await prisma.address.findFirst({
       where: { id: input.addressId, userId },
     });
     if (!address) throw ApiError.notFound('Endereço não encontrado');
+    // O telefone é obrigatório para o fulfilment: AliExpress e Dropify
+    // recusam criar o pedido no fornecedor sem telefone do destinatário.
+    // Endereços antigos (sem telefone) precisam ser atualizados antes
+    // de finalizar a compra.
+    if (!address.phone) {
+      throw ApiError.badRequest(
+        'Informe o telefone no endereço de entrega — o fornecedor exige telefone do destinatário',
+      );
+    }
 
     const products = await prisma.product.findMany({
       where: { id: { in: input.items.map((i) => i.productId) } },
@@ -64,16 +65,28 @@ export const orderService = {
 
     const total = subtotal - discount + shipping.price;
 
-    if (input.payment.method === 'CREDIT_CARD' && !input.payment.cardNumber) {
-      throw ApiError.badRequest('Informe os dados do cartão');
+    const provider = resolvePaymentProvider();
+
+    if (input.payment.method === 'CREDIT_CARD') {
+      if (provider.gateway === 'mercadopago' && !input.payment.cardToken) {
+        throw ApiError.badRequest(
+          'Token do cartão ausente — o cartão precisa ser tokenizado no navegador.'
+        );
+      }
+      if (provider.gateway === 'fake' && !input.payment.cardNumber) {
+        throw ApiError.badRequest('Informe os dados do cartão');
+      }
     }
 
-    const payment = processFakePayment(input.payment);
-    if (!payment.approved) {
-      throw new ApiError(402, 'Pagamento recusado pela operadora. Tente outro cartão.');
-    }
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user) throw ApiError.notFound('Usuário não encontrado');
+    const [payerFirstName, ...payerRest] = String(user.name ?? '').split(' ');
+    const payerLastName = payerRest.join(' ') || undefined;
 
-    return prisma.$transaction(async (tx) => {
+    // 1) Create the order PENDING and reserve the stock. The payment row is
+    // created only after the gateway answers (step 2), so a gateway failure
+    // never leaves a phantom APPROVED payment behind.
+    const order = await prisma.$transaction(async (tx) => {
       // Atomic stock decrement guards against race conditions between checkouts
       for (const li of lineItems) {
         const updated = await tx.product.updateMany({
@@ -92,11 +105,11 @@ export const orderService = {
         });
       }
 
-      const order = await tx.order.create({
+      const created = await tx.order.create({
         data: {
           code: generateOrderCode(),
           userId,
-          status: 'PAID',
+          status: 'PENDING',
           subtotal,
           discount,
           shippingCost: shipping.price,
@@ -112,6 +125,7 @@ export const orderService = {
             city: address.city,
             state: address.state,
             zipCode: address.zipCode,
+            phone: address.phone,
           },
           items: {
             create: lineItems.map((li) => ({
@@ -122,18 +136,7 @@ export const orderService = {
               quantity: li.quantity,
             })),
           },
-          payment: {
-            create: {
-              method: input.payment.method,
-              status: 'APPROVED',
-              amount: total,
-              cardLast4: input.payment.cardNumber?.slice(-4) ?? null,
-              transactionId: payment.transactionId,
-              paidAt: new Date(),
-            },
-          },
         },
-        include: orderInclude,
       });
 
       // The purchased items leave the server-side cart
@@ -141,18 +144,84 @@ export const orderService = {
         where: { userId, productId: { in: lineItems.map((li) => li.product.id) } },
       });
 
-      // Loyalty: earn 1 point per R$1, notify the customer
-      const earned = POINTS.perOrderTotal(total);
-      await awardPoints(tx, userId, earned, 'ORDER');
-      await notify(tx, {
-        userId,
-        type: 'ORDER',
-        title: `Pedido ${order.code} confirmado 🎉`,
-        body: `Pagamento aprovado. Você ganhou ${earned} pontos Baruc!`,
-        link: `/account/orders/${order.id}`,
+      return created;
+    });
+
+    // 2) Charge at the gateway (outside the transaction — a network call
+    // must never hold a DB transaction open).
+    let createdPayment: CreatedPayment;
+    try {
+      createdPayment = await provider.createPayment({
+        orderId: order.id,
+        orderCode: order.code,
+        amountCents: total,
+        method: input.payment.method,
+        payerEmail: user.email,
+        payerFirstName,
+        payerLastName,
+        payerCpf: input.payment.payerCpf,
+        cardToken: input.payment.cardToken,
+        cardNumber: input.payment.cardNumber,
+        installments: input.payment.installments,
+        description: `Pedido ${order.code} — BarucShopping`,
+      });
+    } catch (err) {
+      await cancelPendingOrder(order.id);
+      throw err;
+    }
+    if (createdPayment.status === 'DECLINED') {
+      await cancelPendingOrder(order.id);
+      throw new ApiError(402, 'Pagamento recusado pela operadora. Tente outro cartão.');
+    }
+
+    // 3) Attach the payment. Approved (fake mode, or an instantly-approved
+    // card) confirms the order now; Pix/boleto stay PENDING until the
+    // webhook confirms them (see payment.service.ts). Points are only
+    // earned on a real approval — never on a pending Pix/boleto.
+    const approved = createdPayment.status === 'APPROVED';
+    return prisma.$transaction(async (tx) => {
+      await tx.payment.create({
+        data: {
+          orderId: order.id,
+          method: input.payment.method,
+          status: approved ? 'APPROVED' : 'PENDING',
+          amount: total,
+          cardLast4: createdPayment.cardLast4 ?? null,
+          transactionId: createdPayment.transactionId,
+          paidAt: approved ? new Date() : null,
+          gateway: createdPayment.gateway,
+          gatewayPaymentId: createdPayment.gatewayPaymentId ?? null,
+          pixQrCode: createdPayment.pixQrCode ?? null,
+          pixQrCodeBase64: createdPayment.pixQrCodeBase64 ?? null,
+          boletoUrl: createdPayment.boletoUrl ?? null,
+          expiresAt: createdPayment.expiresAt ?? null,
+        },
       });
 
-      return order;
+      if (approved) {
+        const earned = POINTS.perOrderTotal(total);
+        await awardPoints(tx, userId, earned, 'ORDER');
+        await notify(tx, {
+          userId,
+          type: 'ORDER',
+          title: `Pedido ${order.code} confirmado 🎉`,
+          body: `Pagamento aprovado. Você ganhou ${earned} pontos Baruc!`,
+          link: `/account/orders/${order.id}`,
+        });
+      }
+
+      // TODO (dropshipping): auto-fulfill hook point — DO NOT enable yet.
+      // When the order is PAID (fake mode, or the webhook after a real
+      // payment) and ALIEXPRESS_DS_ENABLED=true, call here (after the
+      // transaction commits, never inside it):
+      //   await dropshippingService.fulfillOrder(order.id)
+      // for orders whose items are all dropshipEnabled. Until then,
+      // fulfillment stays manual via POST /admin/dropshipping/fulfill/:orderId.
+      return tx.order.update({
+        where: { id: order.id },
+        data: { status: approved ? 'PAID' : 'PENDING' },
+        include: orderInclude,
+      });
     });
   },
 
@@ -226,7 +295,11 @@ export const orderService = {
     };
   },
 
-  async updateStatus(id: string, status: OrderStatus) {
+  async updateStatus(
+    id: string,
+    status: OrderStatus,
+    tracking?: { trackingNumber?: string; carrier?: string },
+  ) {
     const order = await prisma.order.findUnique({ where: { id }, include: { items: true } });
     if (!order) throw ApiError.notFound('Pedido não encontrado');
 
@@ -246,7 +319,18 @@ export const orderService = {
         });
       }
 
-      return tx.order.update({ where: { id }, data: { status }, include: orderInclude });
+      return tx.order.update({
+        where: { id },
+        data: {
+          status,
+          // Rastreio manual (fluxo Dropi): só atualiza quando informado.
+          ...(tracking?.trackingNumber !== undefined
+            ? { trackingNumber: tracking.trackingNumber }
+            : {}),
+          ...(tracking?.carrier !== undefined ? { carrier: tracking.carrier } : {}),
+        },
+        include: orderInclude,
+      });
     });
   },
 
@@ -294,8 +378,25 @@ export const orderService = {
 type TxClient = Prisma.TransactionClient;
 type StockItem = { productId: string | null; quantity: number };
 
+/**
+ * Cancels a PENDING order and returns its stock — used when the gateway
+ * rejects the payment or the charge itself fails. No-op for orders that
+ * already left PENDING (e.g. a webhook confirmed them meanwhile).
+ */
+async function cancelPendingOrder(orderId: string): Promise<void> {
+  const order = await prisma.order.findUnique({
+    where: { id: orderId },
+    include: { items: true },
+  });
+  if (!order || order.status !== 'PENDING') return;
+  await prisma.$transaction(async (tx) => {
+    await restockItems(tx, order.items);
+    await tx.order.update({ where: { id: orderId }, data: { status: 'CANCELLED' } });
+  });
+}
+
 /** Returns cancelled items to the shelf and rolls back the sold counter. */
-async function restockItems(tx: TxClient, items: StockItem[]) {
+export async function restockItems(tx: TxClient, items: StockItem[]) {
   for (const item of items) {
     if (!item.productId) continue;
     await tx.product.updateMany({
@@ -318,3 +419,4 @@ async function consumeStock(tx: TxClient, items: StockItem[]) {
     }
   }
 }
+

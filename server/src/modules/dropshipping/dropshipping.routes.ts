@@ -1,0 +1,199 @@
+import { Router } from 'express';
+import { z } from 'zod';
+import { validate } from '../../middlewares/validate.middleware';
+import { requireAdmin } from '../../middlewares/auth.middleware';
+import { dropshippingService } from './dropshipping.service';
+import { getAliExpressAuthStatus, handleAliExpressCallback } from './aliexpress.auth';
+
+/**
+ * Public AliExpress OAuth callback — mounted at /api/dropshipping (see
+ * routes/index.ts), i.e. GET /api/dropshipping/aliexpress/callback, the URL
+ * registered for the BarucShopping app (AppKey 564688) in the AliExpress
+ * Open Platform. NO auth: AliExpress redirects the seller's browser here.
+ */
+export const dropshippingPublicRoutes = Router();
+
+dropshippingPublicRoutes.get('/aliexpress/callback', async (req, res, next) => {
+  try {
+    const result = await handleAliExpressCallback({
+      code: typeof req.query.code === 'string' ? req.query.code : undefined,
+      state: typeof req.query.state === 'string' ? req.query.state : undefined,
+      error: typeof req.query.error === 'string' ? req.query.error : undefined,
+    });
+    // Human-friendly landing for the seller's browser; the API result is
+    // JSON so the admin panel can also consume it.
+    if (req.accepts('html')) {
+      res.send(
+        '<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>BarucShopping — AliExpress conectado</title></head>' +
+          '<body style="font-family:sans-serif;padding:2rem"><h1>AliExpress conectado com sucesso</h1>' +
+          '<p>O app BarucShopping foi autorizado. Você pode fechar esta janela e voltar ao painel da loja.</p></body></html>',
+      );
+      return;
+    }
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// Admin routes — mounted at /api/admin/dropshipping (see routes/index.ts).
+// All admin routes are admin-only. No customer-facing endpoint exposes
+// supplier costs, AliExpress ids, fulfillment state or tokens.
+// ---------------------------------------------------------------------------
+export const dropshippingRoutes = Router();
+
+dropshippingRoutes.use(requireAdmin);
+
+dropshippingRoutes.get('/status', async (_req, res, next) => {
+  try {
+    res.json(await dropshippingService.getStatus());
+  } catch (err) {
+    next(err);
+  }
+});
+
+dropshippingRoutes.get('/auth/status', async (_req, res, next) => {
+  try {
+    res.json(await getAliExpressAuthStatus());
+  } catch (err) {
+    next(err);
+  }
+});
+
+dropshippingRoutes.get('/suppliers', async (_req, res, next) => {
+  try {
+    res.json(await dropshippingService.listSuppliers());
+  } catch (err) {
+    next(err);
+  }
+});
+
+const createSupplierSchema = z.object({
+  name: z.string().min(2).max(120),
+  shipsFrom: z.string().min(2).max(60).optional(),
+});
+
+// Cadastro manual de fornecedor — ex.: { "name": "Dropi" } (uma única vez;
+// os produtos do Dropi usam o id retornado como supplierId).
+dropshippingRoutes.post(
+  '/suppliers',
+  validate({ body: createSupplierSchema }),
+  async (req, res, next) => {
+    try {
+      res.status(201).json(await dropshippingService.createSupplier(req.body));
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+dropshippingRoutes.get('/selection-report', async (_req, res, next) => {
+  try {
+    res.json(await dropshippingService.selectionReport());
+  } catch (err) {
+    next(err);
+  }
+});
+
+const importSchema = z.object({
+  aliexpressProductId: z.string().min(1),
+  categoryId: z.string().min(1),
+  markupPercent: z.number().min(0).max(1000).default(100),
+  titleOverride: z.string().min(3).max(140).optional(),
+  publish: z.boolean().default(false),
+});
+
+dropshippingRoutes.post('/import', validate({ body: importSchema }), async (req, res, next) => {
+  try {
+    res.status(201).json(await dropshippingService.importProduct(req.body));
+  } catch (err) {
+    next(err);
+  }
+});
+
+dropshippingRoutes.post('/sync/:productId', async (req, res, next) => {
+  try {
+    res.json(await dropshippingService.syncStock(req.params.productId));
+  } catch (err) {
+    next(err);
+  }
+});
+
+dropshippingRoutes.post('/fulfill/:orderId', async (req, res, next) => {
+  try {
+    res.json(await dropshippingService.fulfillOrder(req.params.orderId));
+  } catch (err) {
+    next(err);
+  }
+});
+
+dropshippingRoutes.post('/tracking/:dropshipOrderId/sync', async (req, res, next) => {
+  try {
+    res.json(await dropshippingService.syncTracking(req.params.dropshipOrderId));
+  } catch (err) {
+    next(err);
+  }
+});
+
+const importDropifySchema = z.object({
+  dropifyProductId: z.string().min(1),
+  categoryId: z.string().min(1),
+  markupPercent: z.number().min(0).max(1000).default(100),
+  titleOverride: z.string().min(3).max(140).optional(),
+  publish: z.boolean().default(false),
+});
+
+dropshippingRoutes.post('/dropify/import', validate({ body: importDropifySchema }), async (req, res, next) => {
+  try {
+    res.status(201).json(await dropshippingService.importDropifyProduct(req.body));
+  } catch (err) {
+    next(err);
+  }
+});
+
+dropshippingRoutes.post('/dropify/sync/:productId', async (req, res, next) => {
+  try {
+    res.json(await dropshippingService.syncDropifyStock(req.params.productId));
+  } catch (err) {
+    next(err);
+  }
+});
+
+dropshippingRoutes.post('/dropify/fulfill/:orderId', async (req, res, next) => {
+  try {
+    res.json(await dropshippingService.fulfillDropifyOrder(req.params.orderId));
+  } catch (err) {
+    next(err);
+  }
+});
+
+dropshippingRoutes.post('/dropify/tracking/:dropshipOrderId/sync', async (req, res, next) => {
+  try {
+    res.json(await dropshippingService.syncDropifyTracking(req.params.dropshipOrderId));
+  } catch (err) {
+    next(err);
+  }
+});
+
+const clearDemoSchema = z.object({
+  // Typed confirmation: the operator must send { "confirm": "APAGAR" }.
+  confirm: z.literal('APAGAR'),
+});
+
+dropshippingRoutes.post(
+  '/clear-demo-products',
+  validate({ body: clearDemoSchema }),
+  async (req, res, next) => {
+    try {
+      void req;
+      res.json({
+        ...(await dropshippingService.clearDemoProducts()),
+        warning:
+          'Operação irreversível: os produtos fictícios foram apagados do banco. Produtos de dropshipping não foram tocados.',
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+);

@@ -13,6 +13,29 @@ const envSchema = z.object({
   CLOUDINARY_CLOUD_NAME: z.string().optional(),
   CLOUDINARY_API_KEY: z.string().optional(),
   CLOUDINARY_API_SECRET: z.string().optional(),
+  // AliExpress Dropshipping (optional — integration stays disabled without them)
+  ALIEXPRESS_APP_KEY: z.string().optional(),
+  ALIEXPRESS_APP_SECRET: z.string().optional(),
+  ALIEXPRESS_ACCESS_TOKEN: z.string().optional(),
+  ALIEXPRESS_DS_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  // Dropify Dropshipping nacional (optional — integration stays disabled without them).
+  // DROPIFY_API_BASE_URL has NO default: the API documentation is inside the
+  // Dropify merchant panel (https://app.dropify.com.br) — confirm the base URL,
+  // endpoint paths and auth scheme there before enabling (see dropify.client.ts).
+  DROPIFY_API_BASE_URL: z.string().optional(),
+  DROPIFY_API_TOKEN: z.string().optional(),
+  DROPIFY_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  // Payments — Mercado Pago Checkout Transparente (optional).
+  // PAYMENTS_MODE=fake (default) keeps the simulated payment; set
+  // PAYMENTS_MODE=mercadopago + MERCADOPAGO_ACCESS_TOKEN to charge for real.
+  // No secret is ever logged and card data never reaches this server: in real
+  // mode the browser tokenizes the card with MERCADOPAGO_PUBLIC_KEY (see
+  // server/src/modules/payments/README.md).
+  PAYMENTS_MODE: z.enum(['fake', 'mercadopago']).default('fake'),
+  MERCADOPAGO_ACCESS_TOKEN: z.string().optional(),
+  MERCADOPAGO_PUBLIC_KEY: z.string().optional(),
+  MERCADOPAGO_WEBHOOK_SECRET: z.string().optional(),
+  MERCADOPAGO_NOTIFICATION_URL: z.string().url().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -26,4 +49,9 @@ export const env = parsed.data;
 
 export const isCloudinaryConfigured = Boolean(
   env.CLOUDINARY_CLOUD_NAME && env.CLOUDINARY_API_KEY && env.CLOUDINARY_API_SECRET
+);
+
+/** Mercado Pago is usable only when the mode is on AND the access token exists. */
+export const isMercadoPagoConfigured = Boolean(
+  env.PAYMENTS_MODE === 'mercadopago' && env.MERCADOPAGO_ACCESS_TOKEN
 );

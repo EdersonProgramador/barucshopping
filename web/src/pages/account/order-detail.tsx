@@ -173,12 +173,19 @@ export default function OrderDetailPage() {
               {order.shippingAddress.state}
             </p>
             <p>CEP {order.shippingAddress.zipCode}</p>
+            {order.shippingAddress.phone && <p>Tel. {order.shippingAddress.phone}</p>}
             <p className="flex items-center gap-1.5 pt-2 text-foreground">
               <Truck className="h-4 w-4 text-brand-500" aria-hidden /> {order.shippingMethod}
               {order.shippingCost === 0 && (
                 <span className="font-semibold text-emerald-500">· Frete grátis</span>
               )}
             </p>
+            {order.trackingNumber && (
+              <p className="flex items-center gap-1.5 text-foreground">
+                <Truck className="h-4 w-4 text-brand-500" aria-hidden />
+                Rastreio{order.carrier ? ` (${order.carrier})` : ''}: {order.trackingNumber}
+              </p>
+            )}
             {order.status !== 'CANCELLED' && (
               <p className="flex items-center gap-1.5 text-foreground">
                 <CalendarClock className="h-4 w-4 text-brand-500" aria-hidden />

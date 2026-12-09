@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { ArrowRight, ArrowUp, Github, Instagram, Linkedin, Lock, Send, Twitter } from 'lucide-react';
+import { ArrowRight, ArrowUp, Lock, Send } from 'lucide-react';
 import Link from '@/components/common/link';
 import { Logo } from './logo';
 import { SplitReveal } from '@/components/common/split-reveal';
@@ -31,19 +31,12 @@ const sections = [
   {
     title: 'Institucional',
     links: [
-      { label: 'Sobre nós', href: '/#' },
-      { label: 'Política de privacidade', href: '/#' },
-      { label: 'Termos de uso', href: '/#' },
-      { label: 'Trocas e devoluções', href: '/#' },
+      { label: 'Sobre nós', href: '/sobre' },
+      { label: 'Política de privacidade', href: '/privacidade' },
+      { label: 'Termos de uso', href: '/termos' },
+      { label: 'Trocas e devoluções', href: '/trocas-e-devolucoes' },
     ],
   },
-];
-
-const socials = [
-  { icon: Instagram, label: 'Instagram', href: 'https://instagram.com' },
-  { icon: Twitter, label: 'Twitter', href: 'https://twitter.com' },
-  { icon: Github, label: 'GitHub', href: 'https://github.com' },
-  { icon: Linkedin, label: 'LinkedIn', href: 'https://linkedin.com' },
 ];
 
 const paymentMethods = ['Pix', 'Visa', 'Mastercard', 'Boleto', 'Elo'];
@@ -99,20 +92,31 @@ export function Footer() {
             Praticidade, confiança e ofertas para você. Sua experiência premium começa na Baruc
             Shopping.
           </p>
-          <div className="flex gap-2">
-            {socials.map(({ icon: Icon, label, href }) => (
+          {/* Dados da loja — CNPJ e WhatsApp da conta Dropi (09/12/2026); o dono
+              deve confirmar antes de publicar. Endereço não publicado aqui. */}
+          <address className="space-y-1 text-sm not-italic text-muted-foreground">
+            <p>CNPJ 13.143.403/0001-31</p>
+            <p>
+              WhatsApp:{' '}
               <a
-                key={label}
-                href={href}
+                href="https://wa.me/5511934834957"
                 target="_blank"
-                rel="noopener noreferrer"
-                aria-label={label}
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-border text-muted-foreground transition-all duration-300 hover:-translate-y-1 hover:border-brand-500 hover:text-brand-500 hover:shadow-glow"
+                rel="noreferrer"
+                className="font-medium text-foreground underline-offset-2 hover:underline"
               >
-                <Icon className="h-4 w-4" />
+                (11) 93483-4957
               </a>
-            ))}
-          </div>
+            </p>
+            <p>
+              E-mail:{' '}
+              <a
+                href="mailto:edersoncronogramadiario@gmail.com"
+                className="font-medium text-foreground underline-offset-2 hover:underline"
+              >
+                edersoncronogramadiario@gmail.com
+              </a>
+            </p>
+          </address>
           <p className="flex items-center gap-2 text-xs text-muted-foreground">
             <span className="relative flex h-2 w-2">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-60" />
@@ -147,7 +151,7 @@ export function Footer() {
 
         <div className="space-y-4">
           <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
-            Receba os drops
+            Receba as ofertas
           </h3>
           <p className="text-sm text-muted-foreground">
             Lançamentos e ofertas exclusivas, sem spam. Cupom de 10% na primeira compra.

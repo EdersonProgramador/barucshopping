@@ -1,35 +1,45 @@
-import { cn, finalPrice, formatPrice } from '@/lib/utils';
+import { cn, finalPrice, formatInstallments, formatPrice } from '@/lib/utils';
 import type { Product } from '@/types';
 
 interface PriceProps {
   product: Pick<Product, 'price' | 'discount'>;
   size?: 'sm' | 'md' | 'lg';
   className?: string;
+  /** Mostra "em até 10x sem juros" (padrão marketplace). Desligado só em listas densas. */
+  showInstallments?: boolean;
 }
 
-export function Price({ product, size = 'md', className }: PriceProps) {
+export function Price({ product, size = 'md', className, showInstallments }: PriceProps) {
   const hasDiscount = product.discount > 0;
+  const installments = showInstallments ?? size !== 'sm';
 
   return (
-    <div className={cn('flex flex-wrap items-baseline gap-x-2', className)}>
-      <span
-        className={cn(
-          'font-display font-bold tracking-tight',
-          size === 'sm' && 'text-sm',
-          size === 'md' && 'text-lg',
-          size === 'lg' && 'text-3xl'
-        )}
-      >
-        {formatPrice(finalPrice(product))}
-      </span>
-      {hasDiscount && (
+    <div className={cn('flex flex-col', className)}>
+      <div className="flex flex-wrap items-baseline gap-x-2">
         <span
           className={cn(
-            'text-muted-foreground line-through',
-            size === 'sm' ? 'text-xs' : 'text-sm'
+            'font-display font-bold tracking-tight',
+            size === 'sm' && 'text-sm',
+            size === 'md' && 'text-lg',
+            size === 'lg' && 'text-3xl'
           )}
         >
-          {formatPrice(product.price)}
+          {formatPrice(finalPrice(product))}
+        </span>
+        {hasDiscount && (
+          <span
+            className={cn(
+              'text-muted-foreground line-through',
+              size === 'sm' ? 'text-xs' : 'text-sm'
+            )}
+          >
+            {formatPrice(product.price)}
+          </span>
+        )}
+      </div>
+      {installments && (
+        <span className={cn('text-muted-foreground', size === 'lg' ? 'text-sm' : 'text-xs')}>
+          {formatInstallments(finalPrice(product))}
         </span>
       )}
     </div>

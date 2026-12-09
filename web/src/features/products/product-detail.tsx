@@ -1,12 +1,13 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import Link from '@/components/common/link';
-import { ChevronRight, Heart, Package, RotateCcw, ShieldCheck, ShoppingBag } from 'lucide-react';
+import { ChevronRight, Heart, Package, RotateCcw, ShieldCheck, ShoppingBag, Zap } from 'lucide-react';
 import { useProduct, useRelatedProducts } from '@/hooks/use-products';
 import { useCartStore } from '@/stores/cart-store';
 import { useUiStore } from '@/stores/ui-store';
 import { useRecentlyViewedStore } from '@/stores/recently-viewed-store';
 import { useIsWished, useToggleWishlist } from '@/hooks/use-wishlist';
 import { toast } from '@/stores/toast-store';
+import { useRouter } from '@/lib/navigation';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -26,6 +27,7 @@ import { BoughtTogether } from './bought-together';
 import { SectionHeader } from '@/features/home/section-header';
 import NotFoundPage from '@/pages/not-found';
 import { finalPrice } from '@/lib/utils';
+import { trackAddToCart, trackProductView } from '@/lib/analytics';
 
 // Recharts only downloads when someone actually opens a product page
 const PriceHistoryChart = lazy(() => import('./price-history-chart'));
@@ -40,6 +42,7 @@ export function ProductDetail({ slug }: { slug: string }) {
   const { data: product, isLoading, isError } = useProduct(slug);
   const { data: related } = useRelatedProducts(slug);
   const [quantity, setQuantity] = useState(1);
+  const router = useRouter();
 
   const addItem = useCartStore((s) => s.addItem);
   const setCartOpen = useUiStore((s) => s.setCartOpen);
@@ -48,7 +51,10 @@ export function ProductDetail({ slug }: { slug: string }) {
   const wished = useIsWished(product?.id ?? '');
 
   useEffect(() => {
-    if (product) addRecentlyViewed(product);
+    if (product) {
+      addRecentlyViewed(product);
+      trackProductView(product.id, product.title, finalPrice(product));
+    }
   }, [product, addRecentlyViewed]);
 
   if (isError) return <NotFoundPage />;
@@ -74,12 +80,48 @@ export function ProductDetail({ slug }: { slug: string }) {
   function handleAddToCart() {
     if (!product || outOfStock) return;
     addItem(product, quantity);
+    trackAddToCart({ id: product.id, name: product.title, priceCents: finalPrice(product), quantity });
     toast.success('Adicionado ao carrinho 🛍️', `${quantity}x ${product.title}`);
     setCartOpen(true);
   }
 
+  /** Padrão marketplace: pula o carrinho e vai direto ao checkout. */
+  function handleBuyNow() {
+    if (!product || outOfStock) return;
+    addItem(product, quantity);
+    trackAddToCart({ id: product.id, name: product.title, priceCents: finalPrice(product), quantity });
+    router.push('/checkout');
+  }
+
+  // SEO / AI search: dados estruturados do produto (Product + AggregateRating).
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: product.title,
+    image: product.images,
+    description: product.description,
+    category: product.category?.name,
+    offers: {
+      '@type': 'Offer',
+      priceCurrency: 'BRL',
+      price: (finalPrice(product) / 100).toFixed(2),
+      availability:
+        product.stock > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+    },
+    ...(product.reviewCount > 0
+      ? {
+          aggregateRating: {
+            '@type': 'AggregateRating',
+            ratingValue: product.rating,
+            reviewCount: product.reviewCount,
+          },
+        }
+      : {}),
+  };
+
   return (
-    <div className="container space-y-16 py-10">
+    <div className="container space-y-16 pb-24 pt-10 lg:pb-10">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       {/* Breadcrumb */}
       <nav aria-label="Trilha de navegação" className="flex items-center gap-1.5 text-xs text-muted-foreground">
         <Link href="/" className="transition-colors hover:text-foreground">Início</Link>
@@ -172,9 +214,13 @@ export function ProductDetail({ slug }: { slug: string }) {
                 onChange={setQuantity}
                 max={Math.min(product.stock, 99)}
               />
-              <Button size="lg" onClick={handleAddToCart} className="flex-1 min-w-44">
+              <Button size="lg" onClick={handleAddToCart} className="min-w-44 flex-1">
                 <ShoppingBag className="h-4 w-4" />
                 Adicionar ao carrinho
+              </Button>
+              <Button size="lg" variant="outline" onClick={handleBuyNow} className="min-w-36 flex-1">
+                <Zap className="h-4 w-4" />
+                Comprar agora
               </Button>
               <button
                 onClick={() => toggle(product.id)}
@@ -218,6 +264,23 @@ export function ProductDetail({ slug }: { slug: string }) {
       )}
 
       <RecentlyViewed excludeId={product.id} />
+
+      {/* Barra fixa de compra no mobile — preço + CTA sempre visíveis, padrão
+          Shopee / Amazon / Mercado Livre. Some no desktop (CTA já está acima). */}
+      {!outOfStock && (
+        <div className="fixed inset-x-0 bottom-0 z-40 border-t border-border bg-card/95 backdrop-blur-md lg:hidden">
+          <div className="container flex items-center gap-3 py-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))]">
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs text-muted-foreground">{product.title}</p>
+              <Price product={product} size="md" showInstallments={false} />
+            </div>
+            <Button size="lg" onClick={handleBuyNow} className="shrink-0">
+              <Zap className="h-4 w-4" />
+              Comprar agora
+            </Button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

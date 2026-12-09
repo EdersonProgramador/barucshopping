@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Image from '@/components/common/image';
 import { useRouter } from '@/lib/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -10,14 +10,19 @@ import {
   MapPin,
   Plus,
   QrCode,
+  RotateCcw,
+  ShieldCheck,
   Truck,
 } from 'lucide-react';
 import { addressService } from '@/services/account.service';
 import { orderService, type CheckoutInput } from '@/services/order.service';
+import { paymentService } from '@/services/payment.service';
+import { createCardToken } from '@/lib/mercadopago';
 import { useCartStore, selectCartSubtotal } from '@/stores/cart-store';
 import { toast } from '@/stores/toast-store';
 import { getApiErrorMessage } from '@/lib/api';
 import { cn, finalPrice, formatPrice } from '@/lib/utils';
+import { trackInitiateCheckout, trackPurchase } from '@/lib/analytics';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -47,6 +52,21 @@ export function CheckoutFlow() {
   const [method, setMethod] = useState<PaymentMethod>('CREDIT_CARD');
   const [cardNumber, setCardNumber] = useState('');
   const [cardHolder, setCardHolder] = useState('');
+  // Real payments (Mercado Pago): the card is tokenized in the browser with
+  // the public key — raw card data never reaches the server (see
+  // lib/mercadopago.ts). These fields are only used in that mode.
+  const [cardExpiry, setCardExpiry] = useState('');
+  const [cardCvv, setCardCvv] = useState('');
+  const [payerCpf, setPayerCpf] = useState('');
+  const [installments, setInstallments] = useState(1);
+
+  // Payments config: `fake` keeps the old simulation; `mercadopago`
+  // charges for real and exposes the public key for card tokenization.
+  const { data: paymentsConfig } = useQuery({
+    queryKey: ['payments-config'],
+    queryFn: () => paymentService.getConfig(),
+  });
+  const isRealPayments = paymentsConfig?.mode === 'mercadopago';
 
   const { items, coupon, clear } = useCartStore();
   const subtotal = useCartStore(selectCartSubtotal);
@@ -76,9 +96,32 @@ export function CheckoutFlow() {
   const selectedShipping = shippingOptions?.find((o) => o.id === shippingId) ?? null;
   const total = subtotal - discount + (selectedShipping?.price ?? 0);
 
+  // Início do checkout: dispara 1x ao entrar na página (GA4 + Pixel).
+  const checkoutStartedRef = useRef(false);
+  useEffect(() => {
+    if (checkoutStartedRef.current) return;
+    checkoutStartedRef.current = true;
+    trackInitiateCheckout(subtotal - discount, items.length);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const checkout = useMutation({
     mutationFn: (input: CheckoutInput) => orderService.checkout(input),
     onSuccess: (order) => {
+      // A conversão só vale quando o pagamento foi aprovado: um pedido
+      // PENDING (Pix/boleto aguardando pagamento) não é uma venda paga.
+      if (order.status === 'PAID') {
+        trackPurchase(
+          order.id,
+          total,
+          items.map((i) => ({
+            id: i.product.id,
+            name: i.product.title,
+            priceCents: finalPrice(i.product),
+            quantity: i.quantity,
+          })),
+        );
+      }
       clear();
       // Stock changed server-side — refresh every product view immediately
       queryClient.invalidateQueries({ queryKey: ['products'] });
@@ -90,12 +133,50 @@ export function CheckoutFlow() {
 
   const canConfirm = useMemo(() => {
     if (!addressId || !shippingId) return false;
-    if (method === 'CREDIT_CARD') return cardNumber.replace(/\s/g, '').length === 16;
+    if (method === 'CREDIT_CARD') {
+      if (cardNumber.replace(/\s/g, '').length !== 16) return false;
+      // Real mode needs the full card data to tokenize (MP.js) + CPF.
+      if (isRealPayments) {
+        return (
+          cardHolder.trim().length > 0 &&
+          cardExpiry.replace(/\D/g, '').length === 4 &&
+          cardCvv.replace(/\D/g, '').length >= 3 &&
+          payerCpf.replace(/\D/g, '').length === 11
+        );
+      }
+      return true;
+    }
     return true;
-  }, [addressId, shippingId, method, cardNumber]);
+  }, [addressId, shippingId, method, cardNumber, isRealPayments, cardHolder, cardExpiry, cardCvv, payerCpf]);
 
-  function handleConfirm() {
+  async function handleConfirm() {
     if (!canConfirm || !shippingId || !addressId) return;
+
+    // Real card payment: tokenize in the browser first. The server only
+    // ever receives the token — never the number, expiry or CVV.
+    let cardToken: string | undefined;
+    if (method === 'CREDIT_CARD' && isRealPayments) {
+      if (!paymentsConfig?.publicKey) {
+        toast.error('Pagamento indisponível', 'Chave pública do Mercado Pago não configurada.');
+        return;
+      }
+      try {
+        const digits = cardExpiry.replace(/\D/g, '');
+        cardToken = await createCardToken(paymentsConfig.publicKey, {
+          cardNumber: cardNumber.replace(/\s/g, ''),
+          cardholderName: cardHolder.trim(),
+          cardExpirationMonth: digits.slice(0, 2),
+          cardExpirationYear: `20${digits.slice(2, 4)}`,
+          securityCode: cardCvv.replace(/\D/g, ''),
+          identificationType: 'CPF',
+          identificationNumber: payerCpf.replace(/\D/g, ''),
+        });
+      } catch {
+        toast.error('Cartão inválido', 'Confira os dados do cartão e tente novamente.');
+        return;
+      }
+    }
+
     checkout.mutate({
       items: items.map((i) => ({ productId: i.product.id, quantity: i.quantity })),
       addressId,
@@ -104,7 +185,9 @@ export function CheckoutFlow() {
       payment: {
         method,
         ...(method === 'CREDIT_CARD'
-          ? { cardNumber: cardNumber.replace(/\s/g, ''), cardHolder }
+          ? cardToken
+            ? { cardToken, cardHolder, installments, payerCpf: payerCpf.replace(/\D/g, '') }
+            : { cardNumber: cardNumber.replace(/\s/g, ''), cardHolder }
           : {}),
       },
     });
@@ -179,6 +262,16 @@ export function CheckoutFlow() {
                     {address.complement ? ` — ${address.complement}` : ''} · {address.district},{' '}
                     {address.city}/{address.state} · CEP {address.zipCode}
                   </span>
+                  {address.phone ? (
+                    <span className="mt-0.5 block text-sm text-muted-foreground">
+                      Tel. {address.phone}
+                    </span>
+                  ) : (
+                    <span className="mt-0.5 block text-sm font-medium text-amber-600 dark:text-amber-400">
+                      Sem telefone — edite o endereço para informar o telefone antes de finalizar
+                      a compra.
+                    </span>
+                  )}
                 </span>
               </button>
             ))}
@@ -295,7 +388,11 @@ export function CheckoutFlow() {
                         .replace(/(\d{4})(?=\d)/g, '$1 ')
                     )
                   }
-                  hint="Simulação: qualquer número com 16 dígitos é aprovado — termine em 0000 para testar uma recusa."
+                  hint={
+                    isRealPayments
+                      ? 'Seus dados são tokenizados com segurança pelo Mercado Pago — o número do cartão não fica salvo na loja.'
+                      : 'Simulação: qualquer número com 16 dígitos é aprovado — termine em 0000 para testar uma recusa.'
+                  }
                 />
                 <Input
                   label="Nome impresso no cartão"
@@ -304,9 +401,65 @@ export function CheckoutFlow() {
                   placeholder="COMO ESTÁ NO CARTÃO"
                 />
                 <div className="grid grid-cols-2 gap-4">
-                  <Input label="Validade" placeholder="12/29" />
-                  <Input label="CVV" placeholder="123" maxLength={4} inputMode="numeric" />
+                  <Input
+                    label="Validade"
+                    placeholder="12/29"
+                    inputMode="numeric"
+                    value={cardExpiry}
+                    onChange={(e) => {
+                      const digits = e.target.value.replace(/\D/g, '').slice(0, 4);
+                      setCardExpiry(
+                        digits.length > 2 ? `${digits.slice(0, 2)}/${digits.slice(2)}` : digits
+                      );
+                    }}
+                  />
+                  <Input
+                    label="CVV"
+                    placeholder="123"
+                    maxLength={4}
+                    inputMode="numeric"
+                    value={cardCvv}
+                    onChange={(e) => setCardCvv(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                  />
                 </div>
+                {isRealPayments && (
+                  <>
+                    <Input
+                      label="CPF do titular"
+                      placeholder="000.000.000-00"
+                      inputMode="numeric"
+                      value={payerCpf}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/\D/g, '').slice(0, 11);
+                        setPayerCpf(
+                          digits
+                            .replace(/(\d{3})(\d)/, '$1.$2')
+                            .replace(/(\d{3})(\d)/, '$1.$2')
+                            .replace(/(\d{3})(\d{1,2})$/, '$1-$2')
+                        );
+                      }}
+                      hint="Exigido pelo Mercado Pago para pagamentos com cartão."
+                    />
+                    <div className="space-y-1.5">
+                      <label htmlFor="installments" className="text-sm font-medium text-foreground">
+                        Parcelamento
+                      </label>
+                      <select
+                        id="installments"
+                        value={installments}
+                        onChange={(e) => setInstallments(Number(e.target.value))}
+                        className="h-11 w-full rounded-xl border border-border bg-background px-3 text-sm"
+                      >
+                        {Array.from({ length: 12 }, (_, i) => i + 1).map((n) => (
+                          <option key={n} value={n}>
+                            {n}x de {formatPrice(Math.round(total / n))}{' '}
+                            {n === 1 ? 'à vista' : 'sem juros'}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </>
+                )}
               </div>
             )}
 
@@ -314,8 +467,9 @@ export function CheckoutFlow() {
               <div className="flex items-center gap-4 rounded-2xl border border-border p-5">
                 <QrCode className="h-10 w-10 text-brand-500" aria-hidden />
                 <p className="text-sm text-muted-foreground">
-                  O QR Code será gerado após a confirmação. Neste projeto de portfólio, o pagamento
-                  PIX é aprovado instantaneamente.
+                  {isRealPayments
+                    ? 'O QR Code e o Pix Copia e Cola serão gerados após a confirmação. O pedido é confirmado automaticamente quando o pagamento cair.'
+                    : 'O QR Code será gerado após a confirmação. Neste projeto de portfólio, o pagamento PIX é aprovado instantaneamente.'}
                 </p>
               </div>
             )}
@@ -324,8 +478,9 @@ export function CheckoutFlow() {
               <div className="flex items-center gap-4 rounded-2xl border border-border p-5">
                 <Banknote className="h-10 w-10 text-brand-500" aria-hidden />
                 <p className="text-sm text-muted-foreground">
-                  O boleto será gerado após a confirmação. Neste projeto de portfólio, a compensação
-                  é imediata.
+                  {isRealPayments
+                    ? 'O boleto será gerado após a confirmação (vencimento em 3 dias). O pedido é confirmado automaticamente após a compensação.'
+                    : 'O boleto será gerado após a confirmação. Neste projeto de portfólio, a compensação é imediata.'}
                 </p>
               </div>
             )}
@@ -401,6 +556,15 @@ export function CheckoutFlow() {
             <dd className="font-display text-xl font-bold">{formatPrice(total)}</dd>
           </div>
         </dl>
+
+        <ul className="flex flex-wrap gap-x-4 gap-y-1.5 border-t border-border pt-4 text-[11px] text-muted-foreground">
+          <li className="flex items-center gap-1.5">
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" aria-hidden /> Compra segura
+          </li>
+          <li className="flex items-center gap-1.5">
+            <RotateCcw className="h-3.5 w-3.5 text-brand-500" aria-hidden /> Troca grátis em 30 dias
+          </li>
+        </ul>
       </aside>
     </div>
   );

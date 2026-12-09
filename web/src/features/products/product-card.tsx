@@ -1,16 +1,18 @@
 import Image from '@/components/common/image';
 import Link from '@/components/common/link';
 import { motion } from 'framer-motion';
-import { Heart, ShoppingBag } from 'lucide-react';
+import { Heart, ShoppingBag, Truck } from 'lucide-react';
 import type { Product } from '@/types';
-import { cn } from '@/lib/utils';
+import { cn, finalPrice } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Price } from '@/components/ui/price';
 import { RatingStars } from '@/components/ui/rating-stars';
 import { useCartStore } from '@/stores/cart-store';
 import { useUiStore } from '@/stores/ui-store';
 import { toast } from '@/stores/toast-store';
+import { trackAddToCart } from '@/lib/analytics';
 import { useIsWished, useToggleWishlist } from '@/hooks/use-wishlist';
+import { FREE_SHIPPING_THRESHOLD } from '@/features/cart/free-shipping-bar';
 
 interface ProductCardProps {
   product: Product;
@@ -23,11 +25,13 @@ export function ProductCard({ product, index = 0 }: ProductCardProps) {
   const { toggle } = useToggleWishlist();
   const wished = useIsWished(product.id);
   const outOfStock = product.stock === 0;
+  const freeShipping = !outOfStock && finalPrice(product) >= FREE_SHIPPING_THRESHOLD;
 
   function handleAddToCart(e: React.MouseEvent) {
     e.preventDefault();
     if (outOfStock) return;
     addItem(product);
+    trackAddToCart({ id: product.id, name: product.title, priceCents: finalPrice(product), quantity: 1 });
     toast.success('Adicionado ao carrinho 🛍️', product.title);
     setCartOpen(true);
   }
@@ -64,6 +68,7 @@ export function ProductCard({ product, index = 0 }: ProductCardProps) {
             )}
           </div>
 
+          {/* Ações sempre visíveis no toque (mobile): no hover não existe em telas de toque. */}
           <button
             onClick={(e) => {
               e.preventDefault();
@@ -71,7 +76,7 @@ export function ProductCard({ product, index = 0 }: ProductCardProps) {
             }}
             aria-label={wished ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
             aria-pressed={wished}
-            className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full glass opacity-0 shadow-soft transition-all duration-300 hover:scale-110 focus-visible:opacity-100 group-hover:opacity-100"
+            className="absolute right-3 top-3 flex h-9 w-9 items-center justify-center rounded-full glass shadow-soft transition-all duration-300 hover:scale-110 focus-visible:opacity-100 md:opacity-0 md:group-hover:opacity-100"
           >
             <Heart
               className={cn('h-4 w-4 transition-colors', wished && 'fill-red-500 text-red-500')}
@@ -81,7 +86,7 @@ export function ProductCard({ product, index = 0 }: ProductCardProps) {
           {!outOfStock && (
             <button
               onClick={handleAddToCart}
-              className="absolute inset-x-3 bottom-3 flex h-11 translate-y-2 items-center justify-center gap-2 rounded-xl glass text-sm font-semibold opacity-0 shadow-soft transition-all duration-300 hover:bg-background focus-visible:translate-y-0 focus-visible:opacity-100 group-hover:translate-y-0 group-hover:opacity-100"
+              className="absolute inset-x-3 bottom-3 flex h-11 items-center justify-center gap-2 rounded-xl glass text-sm font-semibold shadow-soft transition-all duration-300 hover:bg-background focus-visible:translate-y-0 focus-visible:opacity-100 md:translate-y-2 md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100"
             >
               <ShoppingBag className="h-4 w-4" /> Adicionar
             </button>
@@ -97,10 +102,22 @@ export function ProductCard({ product, index = 0 }: ProductCardProps) {
           <h3 className="line-clamp-2 text-sm font-medium leading-snug transition-colors group-hover:text-brand-600 dark:group-hover:text-brand-400">
             {product.title}
           </h3>
-          {product.reviewCount > 0 && (
+          {product.reviewCount > 0 ? (
             <RatingStars rating={product.rating} count={product.reviewCount} size="sm" />
+          ) : (
+            product.sold > 0 && (
+              <p className="text-xs text-muted-foreground">{product.sold} vendidos</p>
+            )
+          )}
+          {product.sold > 0 && product.reviewCount > 0 && (
+            <p className="text-xs text-muted-foreground">{product.sold} vendidos</p>
           )}
           <Price product={product} size="md" />
+          {freeShipping && (
+            <p className="flex items-center gap-1.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+              <Truck className="h-3.5 w-3.5" aria-hidden /> Frete grátis
+            </p>
+          )}
         </div>
       </Link>
     </motion.article>

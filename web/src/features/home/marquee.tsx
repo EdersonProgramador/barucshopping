@@ -3,7 +3,7 @@ const items = [
   'Até 30% off nos lançamentos',
   'Troca grátis em 30 dias',
   'Parcele em até 10x sem juros',
-  'Novos drops toda semana',
+  'Novidades toda semana',
 ];
 
 export function Marquee() {

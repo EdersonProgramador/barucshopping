@@ -5,7 +5,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { addressService } from '@/services/account.service';
 import { toast } from '@/stores/toast-store';
 import { getApiErrorMessage } from '@/lib/api';
-import { formatZipCode } from '@/lib/utils';
+import { formatPhone, formatZipCode } from '@/lib/utils';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import type { Address } from '@/types';
@@ -19,6 +19,11 @@ const addressSchema = z.object({
   district: z.string().min(2, 'Informe o bairro'),
   city: z.string().min(2, 'Informe a cidade'),
   state: z.string().length(2, 'UF com 2 letras'),
+  // Telefone do destinatário — obrigatório: o fornecedor (AliExpress /
+  // Dropify / Dropi) exige telefone para criar o pedido e entregar.
+  phone: z
+    .string()
+    .regex(/^\(\d{2}\) \d{4,5}-\d{4}$/, 'Telefone inválido — use (DDD) número'),
   isDefault: z.boolean(),
 });
 
@@ -40,8 +45,8 @@ export function AddressForm({ address, onSuccess, onCancel }: AddressFormProps) 
   } = useForm<AddressFormValues>({
     resolver: zodResolver(addressSchema),
     defaultValues: address
-      ? { ...address, complement: address.complement ?? '' }
-      : { label: 'Casa', isDefault: true, state: '' },
+      ? { ...address, complement: address.complement ?? '', phone: address.phone ?? '' }
+      : { label: 'Casa', isDefault: true, state: '', phone: '' },
   });
 
   const mutation = useMutation({
@@ -68,6 +73,19 @@ export function AddressForm({ address, onSuccess, onCancel }: AddressFormProps) 
           error={errors.zipCode?.message}
           {...register('zipCode', {
             onChange: (e) => setValue('zipCode', formatZipCode(e.target.value)),
+          })}
+        />
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Input
+          label="Telefone (WhatsApp)"
+          placeholder="(11) 99999-9999"
+          inputMode="tel"
+          autoComplete="tel"
+          hint="O fornecedor exige o telefone do destinatário para entregar o pedido."
+          error={errors.phone?.message}
+          {...register('phone', {
+            onChange: (e) => setValue('phone', formatPhone(e.target.value)),
           })}
         />
       </div>

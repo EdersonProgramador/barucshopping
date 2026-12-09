@@ -1,3 +1,15 @@
+/**
+ * Demo catalogue — DESATIVADO em 08/12/2026.
+ *
+ * A loja não exibe mais produtos fictícios: `demo-catalog.json` agora é
+ * vazio ({categories: [], products: []}) e `shouldUseDemoCatalog()` sempre
+ * retorna false. As funções demo* abaixo continuam existindo apenas para
+ * não quebrar imports antigos, mas operam sobre um catálogo vazio — ou
+ * seja, devolvem lista vazia / 404. O comportamento correto quando a API
+ * não tem produtos (ou está fora do ar) é o estado vazio ("Novos produtos
+ * chegando"), nunca dados de demonstração.
+ * Não reative este fallback nem recadastre produtos fictícios aqui.
+ */
 import catalog from '@/data/demo-catalog.json';
 import type { Category, Paginated, Product } from '@/types';
 import type { ProductFilters } from '@/services/product.service';
@@ -6,14 +18,10 @@ import { API_URL } from '@/lib/api';
 const products = catalog.products as Product[];
 const categories = catalog.categories as Category[];
 
-/** True when the SPA is on a public host but still pointing at localhost API. */
+/** Demo catalogue disabled — always false (see header comment). */
 export function shouldUseDemoCatalog() {
-  if (import.meta.env.VITE_USE_DEMO_CATALOG === 'true') return true;
-  if (typeof window === 'undefined') return false;
-  const host = window.location.hostname;
-  const appIsLocal = host === 'localhost' || host === '127.0.0.1';
-  const apiIsLocal = /localhost|127\.0\.0\.1/.test(API_URL);
-  return apiIsLocal && !appIsLocal;
+  void API_URL;
+  return false;
 }
 
 function finalPrice(p: Product) {
