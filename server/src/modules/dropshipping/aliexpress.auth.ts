@@ -147,7 +147,7 @@ export async function handleAliExpressCallback(query: {
   const expiresAt = tokens.expires_in ? new Date(Date.now() + tokens.expires_in * 1000) : null;
   const sellerId = tokens.seller_id ?? tokens.user_id ?? null;
 
-  await prisma.aliexpressAuth.upsert({
+  await prisma.aliExpressAuth.upsert({
     where: { id: 'default' },
     update: {
       accessToken: tokens.access_token,
@@ -176,7 +176,7 @@ export async function getAliExpressAuthStatus(): Promise<{
   expiresAt: Date | null;
   expired: boolean;
 }> {
-  const row = await prisma.aliexpressAuth.findUnique({ where: { id: 'default' } });
+  const row = await prisma.aliExpressAuth.findUnique({ where: { id: 'default' } });
   if (!row) return { authorized: false, sellerId: null, expiresAt: null, expired: false };
   return {
     authorized: true,
