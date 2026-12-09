@@ -225,7 +225,7 @@ export default function OrderDetailPage() {
           <p className="text-sm text-muted-foreground">
             Tem certeza que deseja cancelar o pedido{' '}
             <strong className="font-mono text-foreground">{order.code}</strong>? Os itens voltam ao
-            estoque e o pagamento é estornado na hora (simulado).
+            estoque e o pagamento será estornado.
           </p>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setConfirmCancel(false)}>

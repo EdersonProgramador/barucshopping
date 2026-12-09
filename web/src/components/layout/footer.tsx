@@ -195,7 +195,7 @@ export function Footer() {
         </div>
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Lock className="h-3.5 w-3.5 text-emerald-500" aria-hidden />
-          Compra 100% segura · pagamento simulado para demonstração
+          Compra 100% segura · pagamento via Mercado Pago
         </p>
       </Reveal>
 
