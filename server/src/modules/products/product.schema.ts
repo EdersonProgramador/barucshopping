@@ -38,4 +38,21 @@ export const upsertProductSchema = z.object({
   tags: z.array(z.string()).default([]),
   isFeatured: z.boolean().default(false),
   isActive: z.boolean().default(true),
+  // Dropshipping — cadastro manual (ex.: produto vindo do Dropi, sem API).
+  // Todos opcionais: produto de estoque próprio não usa nenhum deles.
+  // supplierId: id do fornecedor (ver GET /api/admin/dropshipping/suppliers;
+  // crie a linha "Dropi" uma vez com POST no mesmo caminho).
+  supplierId: z.string().min(1).nullable().optional(),
+  // supplierSku: SKU/código do produto no fornecedor (Dropi: código do produto).
+  supplierSku: z.string().min(1).max(120).nullable().optional(),
+  // costPrice: custo no fornecedor, em centavos — base da margem.
+  costPrice: z.number().int().min(0).nullable().optional(),
+  // aliexpressProductId / dropifyProductId: só para produtos importados
+  // via API; o cadastro manual do Dropi deixa os dois nulos.
+  aliexpressProductId: z.string().min(1).nullable().optional(),
+  dropifyProductId: z.string().min(1).nullable().optional(),
+  // dropshipEnabled: true = o pedido é enviado ao fornecedor (manual ou
+  // via API). Para o Dropi manual, true marca o item como dropshipping e
+  // impede a confusão com estoque próprio.
+  dropshipEnabled: z.boolean().default(false),
 });

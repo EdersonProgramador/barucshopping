@@ -7,6 +7,7 @@ import { Navbar } from '@/components/layout/navbar';
 import { AnnouncementBar } from '@/features/home/announcement-bar';
 import { LazyOverlays } from '@/components/layout/lazy-overlays';
 import { DeferredSection } from '@/components/common/deferred-section';
+import { trackPageView } from '@/lib/analytics';
 
 import HomePage from '@/pages/home';
 
@@ -30,6 +31,7 @@ const RewardsPage = lazy(() => import('@/pages/account/rewards'));
 const SharedWishlistPage = lazy(() => import('@/pages/shared-wishlist'));
 const MaintenancePage = lazy(() => import('@/pages/maintenance'));
 const NotFoundPage = lazy(() => import('@/pages/not-found'));
+const InstitutionalPage = lazy(() => import('@/pages/institutional'));
 
 const AdminLayout = lazy(() => import('@/layouts/admin-layout'));
 const AdminDashboardPage = lazy(() => import('@/pages/admin/dashboard'));
@@ -55,6 +57,7 @@ function ScrollToTop() {
   const { pathname } = useLocation();
   useEffect(() => {
     window.scrollTo({ top: 0 });
+    trackPageView(pathname);
   }, [pathname]);
   return null;
 }
@@ -79,9 +82,15 @@ export default function App() {
       </Suspense>
       <div className="grain max-md:hidden" aria-hidden />
       <div className="flex min-h-screen flex-col">
+        <a
+          href="#conteudo"
+          className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-[100] focus:rounded-xl focus:bg-brand-500 focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-navy-950"
+        >
+          Pular para o conteúdo
+        </a>
         <AnnouncementBar />
         <Navbar />
-        <main className="flex-1">
+        <main id="conteudo" className="flex-1">
           <ErrorBoundary>
             <Suspense fallback={<PageLoader />}>
               <Routes>
@@ -120,6 +129,10 @@ export default function App() {
                 </Route>
 
                 <Route path="/maintenance" element={<MaintenancePage />} />
+                <Route path="/sobre" element={<InstitutionalPage page="sobre" />} />
+                <Route path="/privacidade" element={<InstitutionalPage page="privacidade" />} />
+                <Route path="/termos" element={<InstitutionalPage page="termos" />} />
+                <Route path="/trocas-e-devolucoes" element={<InstitutionalPage page="trocas" />} />
                 <Route path="*" element={<NotFoundPage />} />
               </Routes>
             </Suspense>

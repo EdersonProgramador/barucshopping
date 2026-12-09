@@ -1,9 +1,9 @@
-import { Suspense, useEffect } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import Link from '@/components/common/link';
 import { useSearchParams } from '@/lib/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Package } from 'lucide-react';
+import { Check, CheckCircle2, Clock, Copy, Package } from 'lucide-react';
 import { orderService } from '@/services/order.service';
 import { estimateDeliveryDate, formatDate, formatPrice } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -28,10 +28,27 @@ function SuccessContent() {
     queryFn: () => orderService.getMine(orderId!),
     enabled: Boolean(orderId),
   });
+  const [copied, setCopied] = useState(false);
+
+  // Pedido PENDING (Pix/boleto aguardando pagamento): sem confete — a
+  // festa só acontece quando o pagamento aprovar.
+  const isPending = order?.status === 'PENDING';
 
   useEffect(() => {
-    if (order) void fireConfetti();
+    if (order && order.status === 'PAID') void fireConfetti();
   }, [order]);
+
+  async function copyPixCode() {
+    if (!order?.payment?.pixQrCode) return;
+    try {
+      await navigator.clipboard.writeText(order.payment.pixQrCode);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard indisponível (navegador sem permissão): o código segue
+      // visível na tela para cópia manual.
+    }
+  }
 
   return (
     <div className="container flex min-h-[70vh] flex-col items-center justify-center gap-6 py-16 text-center">
@@ -41,16 +58,67 @@ function SuccessContent() {
         transition={{ type: 'spring', duration: 0.6, bounce: 0.4 }}
         className="flex h-20 w-20 items-center justify-center rounded-full bg-emerald-500/10"
       >
-        <CheckCircle2 className="h-10 w-10 text-emerald-500" aria-hidden />
+        {isPending ? (
+          <Clock className="h-10 w-10 text-amber-500" aria-hidden />
+        ) : (
+          <CheckCircle2 className="h-10 w-10 text-emerald-500" aria-hidden />
+        )}
       </motion.div>
 
       <div className="space-y-2">
-        <h1 className="font-display text-3xl font-bold">Pedido confirmado! 🎉</h1>
+        <h1 className="font-display text-3xl font-bold">
+          {isPending ? 'Aguardando pagamento' : 'Pedido confirmado! 🎉'}
+        </h1>
         <p className="max-w-md text-sm text-muted-foreground">
-          Seu pagamento foi aprovado e o pedido já está sendo preparado. Você pode acompanhar tudo
-          em <strong>Meus pedidos</strong>.
+          {isPending
+            ? 'Seu pedido foi criado. Assim que o pagamento for identificado, ele é confirmado automaticamente — você pode acompanhar tudo em Meus pedidos.'
+            : 'Seu pagamento foi aprovado e o pedido já está sendo preparado. Você pode acompanhar tudo em Meus pedidos.'}
         </p>
       </div>
+
+      {/* Pix/boleto pendente: QR Code, copia e cola e link do boleto. */}
+      {isPending && order?.payment && (
+        <div className="w-full max-w-sm space-y-4 rounded-2xl border border-border bg-card p-5 text-left shadow-soft">
+          {order.payment.pixQrCodeBase64 && (
+            <div className="flex flex-col items-center gap-2">
+              <img
+                src={`data:image/png;base64,${order.payment.pixQrCodeBase64}`}
+                alt="QR Code do Pix"
+                className="h-48 w-48 rounded-xl"
+              />
+              <p className="text-xs text-muted-foreground">
+                Escaneie o QR Code no app do seu banco
+                {order.payment.expiresAt
+                  ? ` — válido até ${formatDate(order.payment.expiresAt)}`
+                  : ''}
+              </p>
+            </div>
+          )}
+          {order.payment.pixQrCode && (
+            <div className="space-y-2">
+              <p className="text-sm font-medium">Pix Copia e Cola</p>
+              <p className="break-all rounded-xl bg-muted p-3 text-xs">{order.payment.pixQrCode}</p>
+              <button
+                onClick={copyPixCode}
+                className="flex h-10 w-full items-center justify-center gap-2 rounded-xl gradient-brand text-sm font-medium text-navy-950"
+              >
+                {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                {copied ? 'Código copiado!' : 'Copiar código Pix'}
+              </button>
+            </div>
+          )}
+          {order.payment.boletoUrl && (
+            <a
+              href={order.payment.boletoUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="flex h-11 items-center justify-center rounded-xl border border-border px-6 text-sm font-medium transition-colors hover:bg-muted"
+            >
+              Abrir boleto para pagar
+            </a>
+          )}
+        </div>
+      )}
 
       {isLoading && <Skeleton className="h-24 w-full max-w-sm" />}
 
@@ -85,7 +153,7 @@ function SuccessContent() {
             </span>
           </div>
           <div className="flex justify-between border-t border-border pt-2">
-            <span className="font-semibold">Total pago</span>
+            <span className="font-semibold">{isPending ? 'Total a pagar' : 'Total pago'}</span>
             <span className="font-display font-bold">{formatPrice(order.total)}</span>
           </div>
         </div>

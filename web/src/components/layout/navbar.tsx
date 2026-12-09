@@ -8,7 +8,6 @@ import {
   LogOut,
   Menu,
   Package,
-  Search,
   ShoppingBag,
   User as UserIcon,
 } from 'lucide-react';
@@ -18,6 +17,7 @@ import { useCartStore, selectCartCount } from '@/stores/cart-store';
 import { useUiStore } from '@/stores/ui-store';
 import { ThemeToggle } from './theme-toggle';
 import { NotificationBell } from './notification-bell';
+import { HeaderSearch } from './header-search';
 import { Logo } from './logo';
 import { Dropdown, DropdownItem } from '@/components/ui/dropdown';
 import { Drawer } from '@/components/ui/drawer';
@@ -34,7 +34,7 @@ export function Navbar() {
   const router = useRouter();
   const { user, isAdmin, logout } = useAuth();
   const cartCount = useCartStore(selectCartCount);
-  const { setCartOpen, setSearchOpen, mobileMenuOpen, setMobileMenuOpen } = useUiStore();
+  const { setCartOpen, mobileMenuOpen, setMobileMenuOpen } = useUiStore();
 
   // Hide when scrolling down, reappear on the first scroll up
   const [hidden, setHidden] = useState(false);
@@ -51,7 +51,7 @@ export function Navbar() {
       className="sticky top-0 z-50 glass"
     >
       <div className="container flex h-16 items-center justify-between gap-4">
-        <div className="flex items-center gap-8">
+        <div className="flex shrink-0 items-center gap-8">
           <Logo />
 
           <nav aria-label="Navegação principal" className="hidden items-center gap-1 md:flex">
@@ -72,19 +72,10 @@ export function Navbar() {
           </nav>
         </div>
 
-        <div className="flex items-center gap-1">
-          <button
-            onClick={() => setSearchOpen(true)}
-            aria-label="Buscar produtos (Ctrl+K)"
-            className="flex h-10 items-center gap-2 rounded-xl px-3 text-sm text-muted-foreground transition-colors hover:bg-muted"
-          >
-            <Search className="h-5 w-5" />
-            <span className="hidden lg:inline">Buscar…</span>
-            <kbd className="hidden rounded-md border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold lg:inline">
-              Ctrl K
-            </kbd>
-          </button>
+        {/* Busca sempre visível no desktop — padrão marketplace (antes: só um ícone). */}
+        <HeaderSearch className="hidden min-w-0 flex-1 md:block md:max-w-md lg:max-w-xl" />
 
+        <div className="flex shrink-0 items-center gap-1">
           <ThemeToggle />
 
           <NotificationBell />
@@ -159,6 +150,11 @@ export function Navbar() {
             <Menu className="h-5 w-5" />
           </button>
         </div>
+      </div>
+
+      {/* Busca em largura total no mobile — nos marketplaces ela nunca fica escondida no menu. */}
+      <div className="container pb-3 md:hidden">
+        <HeaderSearch className="w-full" />
       </div>
 
       <Drawer

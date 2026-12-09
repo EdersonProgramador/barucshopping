@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from '@/lib/navigation';
-import { Loader2, PackageSearch, SlidersHorizontal } from 'lucide-react';
-import { useInfiniteProducts } from '@/hooks/use-products';
+import { Loader2, PackageSearch, SlidersHorizontal, X } from 'lucide-react';
+import { useCategories, useInfiniteProducts } from '@/hooks/use-products';
 import type { ProductFilters } from '@/services/product.service';
 import { ProductGrid } from './product-grid';
 import { CatalogFilters } from './catalog-filters';
+import { trackSearch } from '@/lib/analytics';
 import { ProductGridSkeleton } from '@/components/ui/skeleton';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Select } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
+import { formatPrice } from '@/lib/utils';
 
 function parseFilters(params: URLSearchParams): ProductFilters {
   return {
@@ -53,6 +55,35 @@ export function Catalog() {
 
   const { data, isLoading, isFetchingNextPage, hasNextPage, fetchNextPage } =
     useInfiniteProducts({ ...filters, limit: 12 });
+  const { data: categories } = useCategories();
+
+  // Chips de filtros ativos — padrão marketplace: o visitante vê o que está
+  // aplicado e remove um filtro com 1 toque, sem reabrir o painel.
+  const activeChips = useMemo(() => {
+    const chips: { key: string; label: string; clear: Partial<ProductFilters> }[] = [];
+    if (filters.search)
+      chips.push({ key: 'search', label: `“${filters.search}”`, clear: { search: undefined } });
+    if (filters.category) {
+      const name = categories?.find((c) => c.slug === filters.category)?.name ?? filters.category;
+      chips.push({ key: 'category', label: name, clear: { category: undefined } });
+    }
+    if (filters.minPrice != null || filters.maxPrice != null) {
+      const min = filters.minPrice != null ? formatPrice(filters.minPrice) : 'R$ 0';
+      const max = filters.maxPrice != null ? formatPrice(filters.maxPrice) : 'sem limite';
+      chips.push({ key: 'price', label: `${min} – ${max}`, clear: { minPrice: undefined, maxPrice: undefined } });
+    }
+    if (filters.minRating != null)
+      chips.push({ key: 'rating', label: `${filters.minRating}★ ou mais`, clear: { minRating: undefined } });
+    if (filters.onSale) chips.push({ key: 'onSale', label: 'Em promoção', clear: { onSale: undefined } });
+    if (filters.inStock) chips.push({ key: 'inStock', label: 'Em estoque', clear: { inStock: undefined } });
+    if (filters.featured) chips.push({ key: 'featured', label: 'Destaques', clear: { featured: undefined } });
+    return chips;
+  }, [filters, categories]);
+
+  // GA4: regista o termo buscado para a seleção de produtos por dados.
+  useEffect(() => {
+    if (filters.search) trackSearch(filters.search);
+  }, [filters.search]);
 
   const products = useMemo(() => data?.pages.flatMap((page) => page.data) ?? [], [data]);
   const total = data?.pages[0]?.meta.total ?? 0;
@@ -114,17 +145,52 @@ export function Catalog() {
             </div>
           </div>
 
+          {activeChips.length > 0 && (
+            <ul aria-label="Filtros ativos" className="flex flex-wrap gap-2">
+              {activeChips.map((chip) => (
+                <li key={chip.key}>
+                  <button
+                    onClick={() => updateFilters(chip.clear)}
+                    aria-label={`Remover filtro ${chip.label}`}
+                    className="flex items-center gap-1.5 rounded-full bg-brand-500/10 px-3 py-1.5 text-xs font-medium text-brand-600 transition-colors hover:bg-brand-500/20 dark:text-brand-400"
+                  >
+                    {chip.label}
+                    <X className="h-3 w-3" aria-hidden />
+                  </button>
+                </li>
+              ))}
+              <li>
+                <button
+                  onClick={clearFilters}
+                  className="rounded-full px-3 py-1.5 text-xs font-medium text-muted-foreground underline-offset-2 transition-colors hover:text-foreground hover:underline"
+                >
+                  Limpar tudo
+                </button>
+              </li>
+            </ul>
+          )}
+
           {isLoading ? (
             <ProductGridSkeleton count={12} />
           ) : products.length === 0 ? (
             <EmptyState
               icon={PackageSearch}
-              title="Nenhum produto encontrado"
-              description="Tente ajustar os filtros ou buscar por outro termo."
+              title={
+                filters.search || filters.category || filters.onSale || filters.featured || filters.minPrice != null || filters.maxPrice != null || filters.minRating != null
+                  ? 'Nenhum produto encontrado'
+                  : 'Novos produtos chegando'
+              }
+              description={
+                filters.search || filters.category || filters.onSale || filters.featured || filters.minPrice != null || filters.maxPrice != null || filters.minRating != null
+                  ? 'Tente ajustar os filtros ou buscar por outro termo.'
+                  : 'Estamos selecionando os primeiros produtos reais para a loja. Volte em breve — nada aqui é de demonstração.'
+              }
               action={
-                <Button variant="outline" onClick={clearFilters}>
-                  Limpar filtros
-                </Button>
+                filters.search || filters.category || filters.onSale || filters.featured || filters.minPrice != null || filters.maxPrice != null || filters.minRating != null ? (
+                  <Button variant="outline" onClick={clearFilters}>
+                    Limpar filtros
+                  </Button>
+                ) : undefined
               }
             />
           ) : (
@@ -134,6 +200,13 @@ export function Catalog() {
               {isFetchingNextPage && (
                 <div className="flex justify-center py-6" role="status" aria-label="Carregando mais produtos">
                   <Loader2 className="h-6 w-6 animate-spin text-brand-500" />
+                </div>
+              )}
+              {hasNextPage && !isFetchingNextPage && (
+                <div className="flex justify-center pb-2">
+                  <Button variant="outline" size="lg" onClick={() => fetchNextPage()}>
+                    Carregar mais produtos
+                  </Button>
                 </div>
               )}
               {!hasNextPage && products.length >= 12 && (

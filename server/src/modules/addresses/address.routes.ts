@@ -18,6 +18,13 @@ const upsertSchema = z.object({
   city: z.string().min(2).max(60),
   state: z.string().length(2),
   zipCode: z.string().regex(/^\d{5}-?\d{3}$/, 'CEP inválido'),
+  // Telefone do destinatário, só dígitos (DDD + número, 10 ou 11 dígitos).
+  // Obrigatório: AliExpress e Dropify exigem telefone para criar o pedido
+  // no fornecedor; o checkout recusa endereços sem telefone.
+  phone: z
+    .string()
+    .transform((v) => v.replace(/\D/g, ''))
+    .pipe(z.string().regex(/^\d{10,11}$/, 'Telefone inválido — use DDD + número')),
   isDefault: z.boolean().default(false),
 });
 

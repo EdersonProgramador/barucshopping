@@ -74,7 +74,12 @@ orderRoutes.patch(
   validate({ body: updateStatusSchema }),
   async (req, res, next) => {
     try {
-      res.json(await orderService.updateStatus(req.params.id, req.body.status));
+      res.json(
+        await orderService.updateStatus(req.params.id, req.body.status, {
+          trackingNumber: req.body.trackingNumber,
+          carrier: req.body.carrier,
+        }),
+      );
     } catch (err) {
       next(err);
     }

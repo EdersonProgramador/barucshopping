@@ -15,6 +15,8 @@ import { newsletterRoutes } from '../modules/newsletter/newsletter.routes';
 import { loyaltyRoutes } from '../modules/loyalty/loyalty.routes';
 import { notificationRoutes } from '../modules/notifications/notification.routes';
 import { stockAlertRoutes } from '../modules/stock-alerts/stock-alert.routes';
+import { dropshippingRoutes, dropshippingPublicRoutes } from '../modules/dropshipping/dropshipping.routes';
+import { paymentRoutes } from '../modules/payments/payments.routes';
 
 export const routes = Router();
 
@@ -34,3 +36,11 @@ routes.use('/newsletter', newsletterRoutes);
 routes.use('/loyalty', loyaltyRoutes);
 routes.use('/notifications', notificationRoutes);
 routes.use('/stock-alerts', stockAlertRoutes);
+// Public AliExpress OAuth callback (no auth — AliExpress redirects here):
+// GET /api/dropshipping/aliexpress/callback
+routes.use('/dropshipping', dropshippingPublicRoutes);
+routes.use('/admin/dropshipping', dropshippingRoutes);
+// Payments: public config (mode + public key) and the Mercado Pago webhook
+// (no auth — authenticity comes from the x-signature header, see
+// server/src/modules/payments/payments.routes.ts).
+routes.use('/payments', paymentRoutes);

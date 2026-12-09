@@ -48,7 +48,7 @@ export function Hero() {
   }, []);
 
   return (
-    <section className="relative flex h-[min(92vh,860px)] min-h-[520px] items-end overflow-hidden bg-zinc-950 text-white sm:min-h-[560px]">
+    <section className="relative flex h-[min(78vh,720px)] min-h-[480px] items-end overflow-hidden bg-zinc-950 text-white sm:min-h-[520px]">
       <div className="absolute inset-0">
         <div
           aria-hidden

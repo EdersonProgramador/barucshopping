@@ -15,7 +15,7 @@ export function CategoriesSection() {
 
   return (
     <section className="container py-16">
-      <SectionHeader eyebrow="Encontre o seu jogo" title="Compre por esporte" href="/products" />
+      <SectionHeader eyebrow="Tudo em um só lugar" title="Compre por categoria" href="/products" />
 
       {isLoading ? (
         <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">

@@ -8,6 +8,7 @@ import { useCartStore } from '@/stores/cart-store';
 import { useUiStore } from '@/stores/ui-store';
 import { toast } from '@/stores/toast-store';
 import { Button } from '@/components/ui/button';
+import { trackAddToCart } from '@/lib/analytics';
 import { Reveal } from '@/components/common/reveal';
 
 interface BoughtTogetherProps {
@@ -32,6 +33,9 @@ export function BoughtTogether({ product, related }: BoughtTogetherProps) {
 
   function handleAddAll() {
     selected.forEach((p) => addItem(p));
+    selected.forEach((p) =>
+      trackAddToCart({ id: p.id, name: p.title, priceCents: finalPrice(p), quantity: 1 }),
+    );
     toast.success(`${selected.length} produtos no carrinho 🛍️`, 'Combo adicionado com sucesso.');
     setCartOpen(true);
   }
@@ -43,7 +47,7 @@ export function BoughtTogether({ product, related }: BoughtTogetherProps) {
         className="rounded-2xl border border-border bg-card p-5 shadow-soft"
       >
         <h2 id="bought-together-heading" className="mb-4 font-display text-base font-semibold">
-          Compre junto e complete o treino
+          Compre junto e complete seu pedido
         </h2>
 
         <div className="flex flex-wrap items-center gap-3">

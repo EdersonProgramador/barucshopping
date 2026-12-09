@@ -1,21 +1,21 @@
 import { lazy, Suspense, useRef } from 'react';
 import { useInView } from 'framer-motion';
 import { useGSAP } from '@gsap/react';
-import { Gauge, Feather, Recycle, Zap } from 'lucide-react';
+import { BadgeCheck, PackageCheck, ShieldCheck, Truck } from 'lucide-react';
 import { gsap } from '@/lib/gsap';
 
 // three.js only downloads when the section approaches the viewport
 const SphereCanvas = lazy(() => import('@/features/three/sphere-canvas'));
 
 const features = [
-  { icon: Zap, title: 'NitroFoam™', text: '85% de retorno de energia a cada passada.' },
-  { icon: Feather, title: 'AeroKnit', text: 'Cabedal de 98g que veste como uma segunda pele.' },
-  { icon: Gauge, title: 'CarbonDrive', text: 'Placa de carbono full-length para propulsão máxima.' },
-  { icon: Recycle, title: 'ReBaruc', text: '72% de materiais reciclados em cada par.' },
+  { icon: BadgeCheck, title: 'Curadoria de verdade', text: 'Produtos escolhidos a dedo, com avaliação e ficha completa.' },
+  { icon: PackageCheck, title: 'Preço justo', text: 'Ofertas reais em todas as categorias, sem pegadinha.' },
+  { icon: Truck, title: 'Entrega rastreada', text: 'Prazo informado no checkout e pedido acompanhado na conta.' },
+  { icon: ShieldCheck, title: 'Compra segura', text: 'Seus dados protegidos e troca grátis em até 30 dias.' },
 ];
 
 const stats = [
-  { value: 120, suffix: 'k+', decimals: 0, label: 'Atletas equipados' },
+  { value: 120, suffix: 'k+', decimals: 0, label: 'Clientes atendidos' },
   { value: 4.9, suffix: '★', decimals: 1, label: 'Avaliação média' },
   { value: 98, suffix: '%', decimals: 0, label: 'Entregas no prazo' },
   { value: 30, suffix: ' dias', decimals: 0, label: 'Troca grátis' },
@@ -66,20 +66,20 @@ export function TechShowcase() {
         <div className="grid items-center gap-12 lg:grid-cols-2">
           <div>
             <p data-reveal className="mb-3 text-xs font-bold uppercase tracking-[0.35em] text-brand-400">
-              Baruc Lab
+              Por que a Baruc
             </p>
             <h2
               id="tech-heading"
               data-reveal
               className="font-heading text-5xl uppercase leading-[0.95] sm:text-6xl"
             >
-              Engenharia
+              Tudo para você,
               <br />
-              em <span className="text-brand-400">movimento</span>
+              em <span className="text-brand-400">um só lugar</span>
             </h2>
             <p data-reveal className="mt-5 max-w-md text-white/70">
-              Cada produto Baruc nasce no nosso laboratório de performance — testado por atletas,
-              aprovado pela ciência.
+              Uma loja geral com curadoria de produtos — escolhidos a dedo, com preço
+              justo e entrega no prazo.
             </p>
 
             <ul className="mt-9 grid gap-5 sm:grid-cols-2">

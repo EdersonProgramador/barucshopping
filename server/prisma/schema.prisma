@@ -117,6 +117,16 @@ model Product {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
+  // Dropshipping (AliExpress) — null for own-stock / legacy products.
+  supplierId         String?
+  supplier           Supplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  supplierSku        String?
+  costPrice          Int? // supplier cost, cents
+  aliexpressProductId String?
+  // Dropshipping (Dropify) — null for non-Dropify products.
+  dropifyProductId   String?
+  dropshipEnabled    Boolean   @default(false)
+
   reviews       Review[]
   orderItems    OrderItem[]
   cartItems     CartItem[]
@@ -126,7 +136,81 @@ model Product {
   @@index([categoryId])
   @@index([price])
   @@index([createdAt])
+  @@index([supplierId])
+  @@index([aliexpressProductId])
+  @@index([dropifyProductId])
   @@map("products")
+}
+
+// Dropshipping supplier. One row per AliExpress store (products from the
+// same store share the supplier and its score) — or ONE row for Dropify
+// (the platform itself is the supplier; products come from many brands but
+// are all fulfilled by Dropify, identified by dropifySupplierCode).
+model Supplier {
+  id                   String   @id @default(cuid())
+  name                 String
+  // AliExpress store id — null for the Dropify supplier row.
+  aliexpressStoreId    String?  @unique
+  // Dropify supplier code — 'dropify' for the platform row, null for AliExpress stores.
+  dropifySupplierCode  String?  @unique
+  positiveFeedbackRate Float?
+  storeAgeYears        Float?
+  ordersCount          Int?
+  shipsFrom            String?
+  isChoice             Boolean  @default(false)
+  score                Int? // 0–100, see supplier.score.ts
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  products       Product[]
+  dropshipOrders DropshipOrder[]
+
+  @@map("suppliers")
+}
+
+// One row per supplier order created from a local Order (one per supplier
+// for AliExpress; exactly one for Dropify, which is a single supplier).
+model DropshipOrder {
+  id                String   @id @default(cuid())
+  orderId           String
+  order             Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  supplierId        String
+  supplier          Supplier @relation(fields: [supplierId], references: [id])
+  // 'aliexpress' | 'dropify' — which integration created this row.
+  source            String   @default("aliexpress")
+  aliexpressOrderId String?  @unique
+  dropifyOrderId    String?  @unique
+  supplierOrderId   String?
+  trackingNumber    String?
+  carrier           String?
+  status            String   @default("AWAITING_PAYMENT")
+  costCents         Int
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([orderId])
+  @@index([aliexpressOrderId])
+  @@index([dropifyOrderId])
+  @@map("dropship_orders")
+}
+
+// AliExpress OAuth credentials for the BarucShopping app (AppKey 564688).
+// Single row (id "default"): the access token obtained when a seller
+// authorizes the app in App Console > Auth Management, via the OAuth
+// callback at /api/dropshipping/aliexpress/callback.
+// TODO (security): encrypt accessToken/refreshToken at rest (e.g. AES-256-GCM
+// with a key from Render env vars) before this goes live. Tokens are never
+// logged and never returned by any API response.
+model AliExpressAuth {
+  id           String   @id @default("default")
+  accessToken  String
+  refreshToken String?
+  expiresAt    DateTime?
+  sellerId     String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@map("aliexpress_auth")
 }
 
 model CartItem {
@@ -199,6 +283,10 @@ model Address {
   city       String
   state      String
   zipCode    String
+  // Telefone do destinatário (só dígitos, DDD + número). Obrigatório no
+  // checkout: AliExpress e Dropify exigem telefone para criar o pedido
+  // no fornecedor (ver dropshipping.service fulfillOrder).
+  phone      String?
   isDefault  Boolean  @default(false)
   createdAt  DateTime @default(now())
 
@@ -218,8 +306,13 @@ model Order {
   couponCode      String?
   shippingMethod  String
   shippingAddress Json
+  // Rastreio do pedido (preenchido manualmente pelo admin no fluxo
+  // Dropi, que não tem API — ver roteiro-importacao-manual-dropi.md).
+  trackingNumber  String?
+  carrier         String?
   items           OrderItem[]
   payment         Payment?
+  dropshipOrders  DropshipOrder[]
   createdAt       DateTime    @default(now())
   updatedAt       DateTime    @updatedAt
 
@@ -252,6 +345,14 @@ model Payment {
   transactionId String    @unique
   paidAt        DateTime?
   createdAt     DateTime  @default(now())
+  // Real gateway (Mercado Pago) — null for the simulated (fake) payment.
+  // Pix/boleto instructions shown to the buyer come from these fields.
+  gateway          String?
+  gatewayPaymentId String?
+  pixQrCode        String?
+  pixQrCodeBase64  String?
+  boletoUrl        String?
+  expiresAt        DateTime?
 
   @@map("payments")
 }
