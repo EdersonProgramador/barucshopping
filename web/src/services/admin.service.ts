@@ -1,6 +1,9 @@
 import { api } from '@/lib/api';
 import type {
   Category,
+  CJFreightOption,
+  CJImportResult,
+  CJSearchResult,
   Coupon,
   CustomerDetail,
   DashboardData,
@@ -85,6 +88,42 @@ export const adminService = {
     const { data } = await api.post<{ checkedOrders: number; createdTasks: number }>(
       '/admin/dropshipping/fulfillment/backfill',
     );
+    return data;
+  },
+
+  // ---- CJ Dropshipping (2ª fonte internacional). A busca não devolve o
+  // código da variação (vid): o frete é cotado na importação (o retorno
+  // traz a melhor opção) e, depois, pelo supplierSku do produto importado.
+  async cjSearch(keywords: string, page = 1) {
+    const { data } = await api.post<CJSearchResult>('/admin/dropshipping/cj/search', {
+      keywords,
+      page,
+    });
+    return data;
+  },
+
+  async cjFreight(vid: string, quantity = 1) {
+    const { data } = await api.post<{
+      options: CJFreightOption[];
+      best: CJFreightOption | null;
+    }>('/admin/dropshipping/cj/freight', { vid, quantity });
+    return data;
+  },
+
+  /**
+   * Importa um produto CJ sempre como INATIVO (publish: false) para revisão.
+   * Nada é publicado por esta chamada.
+   */
+  async cjImport(input: {
+    cjProductId: string;
+    categoryId: string;
+    markupPercent: number;
+    titleOverride?: string;
+  }) {
+    const { data } = await api.post<CJImportResult>('/admin/dropshipping/cj/import', {
+      ...input,
+      publish: false,
+    });
     return data;
   },
 };

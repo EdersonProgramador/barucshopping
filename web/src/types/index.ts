@@ -276,3 +276,61 @@ export interface CustomerDetail extends User {
   addresses: Address[];
   orders: Order[];
 }
+
+// ---- CJ Dropshipping (2ª fonte internacional) ---------------------------
+// A busca não devolve o código da variação (vid): o frete é cotado na
+// importação (o retorno traz a melhor opção) e, depois, pelo supplierSku
+// do produto importado.
+/** Um item da busca na CJ (POST /admin/dropshipping/cj/search). */
+export interface CJSearchProduct {
+  productId: string;
+  title: string;
+  image?: string;
+  /** Menor custo entre as variações, em centavos (BRL, convertido). */
+  priceCents: number;
+  /** Menor custo entre as variações, em USD. */
+  priceUsd: number;
+  stock: number;
+  supplierName?: string;
+  categoryName?: string;
+}
+
+export interface CJSearchResult {
+  products: CJSearchProduct[];
+  total: number;
+  page: number;
+  totalPages: number;
+}
+
+export interface CJFreightOption {
+  serviceName: string;
+  deliveryDaysMin: number;
+  deliveryDaysMax: number;
+  /** Frete em centavos (BRL, convertido). */
+  freightCents: number;
+  freightUsd: number;
+  trackingAvailable: boolean;
+}
+
+export interface CJSupplierScore {
+  score: number;
+  rejected: boolean;
+  reasons: string[];
+}
+
+/** Retorno de POST /admin/dropshipping/cj/import (sempre publish: false). */
+export interface CJImportResult {
+  product: Product & {
+    supplierSku?: string | null;
+    costPrice?: number | null;
+    supplier?: { id: string; name: string; score?: number | null };
+  };
+  supplierScore: CJSupplierScore;
+  costCents: number;
+  costUsd: number;
+  usdBrlRate: number;
+  sellingPriceCents: number;
+  marginCents: number;
+  freight: CJFreightOption | null;
+  warning?: string | null;
+}

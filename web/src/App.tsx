@@ -41,6 +41,7 @@ const NewProductPage = lazy(() => import('@/pages/admin/product-new'));
 const EditProductPage = lazy(() => import('@/pages/admin/product-edit'));
 const AdminOrdersPage = lazy(() => import('@/pages/admin/orders'));
 const AdminFulfillmentPage = lazy(() => import('@/pages/admin/fulfillment'));
+const AdminCJDropshippingPage = lazy(() => import('@/pages/admin/cj-dropshipping'));
 const AdminCategoriesPage = lazy(() => import('@/pages/admin/categories'));
 const AdminCouponsPage = lazy(() => import('@/pages/admin/coupons'));
 const AdminUsersPage = lazy(() => import('@/pages/admin/users'));
@@ -127,6 +128,7 @@ export default function App() {
                   <Route path="products/:id" element={<EditProductPage />} />
                   <Route path="orders" element={<AdminOrdersPage />} />
                   <Route path="fulfillment" element={<AdminFulfillmentPage />} />
+                  <Route path="cj-dropshipping" element={<AdminCJDropshippingPage />} />
                   <Route path="categories" element={<AdminCategoriesPage />} />
                   <Route path="coupons" element={<AdminCouponsPage />} />
                   <Route path="users" element={<AdminUsersPage />} />

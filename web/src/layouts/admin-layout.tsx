@@ -8,6 +8,7 @@ import {
   TicketPercent,
   Truck,
   Users,
+  Warehouse,
 } from 'lucide-react';
 import Link from '@/components/common/link';
 import { usePathname } from '@/lib/navigation';
@@ -19,6 +20,7 @@ const navItems = [
   { href: '/admin/products', label: 'Produtos', icon: Package },
   { href: '/admin/orders', label: 'Pedidos', icon: ShoppingCart },
   { href: '/admin/fulfillment', label: 'Atendimento Dropi', icon: Truck },
+  { href: '/admin/cj-dropshipping', label: 'CJ Dropshipping', icon: Warehouse },
   { href: '/admin/categories', label: 'Categorias', icon: Tags },
   { href: '/admin/coupons', label: 'Cupons', icon: TicketPercent },
   { href: '/admin/users', label: 'Usuários', icon: Users },
