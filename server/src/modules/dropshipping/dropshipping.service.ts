@@ -5,7 +5,7 @@ import { slugify } from '../../utils/slugify';
 import { aliexpressClient, type AliExpressProduct } from './aliexpress.client';
 import { dropifyClient, type DropifyProduct } from './dropify.client';
 import { cjClient, type CJFreightOption, type CJProduct } from './cj.client';
-import { scoreSupplier } from './supplier.score';
+import { scoreCJSupplier, scoreSupplier } from './supplier.score';
 
 export interface ImportProductInput {
   aliexpressProductId: string;
@@ -40,6 +40,11 @@ export interface ImportCJProductInput {
 function toSellingPrice(costCents: number, markupPercent: number): number {
   return Math.max(1, Math.round(costCents * (1 + markupPercent / 100)));
 }
+
+/** CEP de destino padrão nas cotações de frete CJ (CEP da loja, Ananindeua/PA). */
+export const CJ_QUOTE_ZIP = '67033-215';
+/** Score mínimo para importar um produto CJ (ver scoreCJSupplier). */
+export const CJ_MIN_SCORE = 95;
 
 /** Shape of an OrderItem with its Product, as loaded by fulfillOrder. */
 interface FulfillItem {
@@ -573,15 +578,19 @@ export const dropshippingService = {
    * - Prices are in USD: the CJ client converts them to BRL cents with
    *   CJ_USD_BRL_RATE. The applied rate is returned so the admin can
    *   sanity-check the cost before publishing.
-   * - No store age / positive-feedback data: the supplier score runs
-   *   with what CJ reports (orders under the product, shipping origin,
-   *   delivery estimate from the fastest Brazil freight line, tracking).
-   *   Unknown store age does NOT trigger the young-store reject (see
-   *   supplier.score.ts) — it only loses the age points.
+   * - No store age / positive-feedback data: the CJ-specific score
+   *   (scoreCJSupplier) runs with what CJ reports (orders under the
+   *   product, shipping origin, delivery estimate from the fastest
+   *   Brazil freight line, tracking). Minimum 95 to import when a
+   *   freight quote exists; without any quote the import proceeds
+   *   with a warning and a partial score.
    * - Freight is quoted at import (cheapest/fastest Brazil line) and
    *   returned in the response, but the selling price covers cost +
    *   markup only — include a margin for freight or charge freight at
    *   checkout (same rule as Dropify).
+   * - The freight quote uses the store ZIP as the destination, because CJ
+   *   quotes freight per destination ZIP and has returned zero options
+   *   for Brazil without one.
    * - `supplierSku` holds the CJ variant id (vid) of the first variant;
    *   the order is fulfilled by vid.
    */
@@ -612,12 +621,15 @@ export const dropshippingService = {
         : cjProduct.skus.reduce((sum, s) => sum + s.stock, 0);
 
     // Frete para o Brasil (linha brasileira preferida, senão a mais rápida).
-    // A CJ nem sempre cota frete para a 1ª variação: tenta o vid de cada
-    // variação (até 5) até uma devolver opções. O vid que cotou vai para
-    // supplierSku, pois é a variação pedida na CJ na hora de cumprir o pedido.
-    // Se nenhuma variação cotar, a importação continua com frete indefinido
-    // e aviso — não é bloqueio: sem cotação não dá para afirmar que o envio
-    // não tem rastreio, e o produto nasce inativo para revisão do admin.
+    // A CJ cota o frete por CEP de destino — sem CEP ela já devolveu zero
+    // opções para o Brasil — por isso a cotação usa o CEP da loja
+    // (CJ_QUOTE_ZIP) como destino padrão. A CJ nem sempre cota frete para
+    // a 1ª variação: tenta o vid de cada variação (até 5) até uma devolver
+    // opções. O vid que cotou vai para supplierSku, pois é a variação
+    // pedida na CJ na hora de cumprir o pedido. Se nenhuma variação cotar,
+    // a importação continua com frete indefinido e aviso — não é bloqueio:
+    // sem cotação não dá para afirmar que o envio não tem rastreio, e o
+    // produto nasce inativo para revisão do admin.
     let freightOptions: CJFreightOption[] = [];
     let freightVid = cjProduct.skus[0].vid;
     for (const sku of cjProduct.skus.slice(0, 5)) {
@@ -625,6 +637,7 @@ export const dropshippingService = {
         const options = await cjClient.getFreightOptions({
           lines: [{ vid: sku.vid, quantity: 1 }],
           fromCountryCode: fromCountry,
+          zip: CJ_QUOTE_ZIP,
         });
         if (options.length > 0) {
           freightOptions = options;
@@ -636,21 +649,24 @@ export const dropshippingService = {
       }
     }
     const bestFreight = cjClient.pickBestFreightOption(freightOptions);
+    const brazilLineAvailable = freightOptions.some((o) => /brazil/i.test(o.serviceName));
 
-    const score = scoreSupplier({
-      positiveFeedbackRate: undefined,
-      storeAgeYears: undefined,
+    // Score CJ recalibrado (só dados que a CJ informa — ver scoreCJSupplier):
+    // mínimo 95 para importar quando há cotação de frete. Sem cotação o
+    // score fica incompleto (prazo e rastreio desconhecidos) e a importação
+    // continua com aviso, como antes, em vez de bloquear.
+    const score = scoreCJSupplier({
       ordersCount: cjProduct.ordersCount,
       shipsFrom: fromCountry,
-      isChoice: false,
+      brazilLineAvailable,
       deliveryDaysMax: bestFreight?.deliveryDaysMax,
       // undefined (não false) quando não há cotação: perde pontos, não
-      // reprova — scoreSupplier só rejeita com trackingAvailable === false.
+      // reprova — o score CJ não tem rejeição por falta de rastreio.
       trackingAvailable: freightOptions.length > 0 ? true : undefined,
     });
-    if (score.rejected) {
+    if (bestFreight != null && score.score < CJ_MIN_SCORE) {
       throw ApiError.badRequest(
-        `Fornecedor reprovado na avaliação (score 0): ${score.reasons.join('; ')}. Escolha outro produto para importar.`,
+        `Fornecedor CJ abaixo do mínimo (score ${score.score}/100, mínimo ${CJ_MIN_SCORE}): ${score.reasons.join('; ')}. Escolha outro produto.`,
       );
     }
 
@@ -703,14 +719,16 @@ export const dropshippingService = {
     // Avisos combinados: o de frete ausente não pode sumir atrás do aviso
     // de score baixo — os dois vão para a tela de resultado.
     const warnings: string[] = [];
-    if (score.score < 70) {
-      warnings.push(
-        `Score do fornecedor ${score.score} (abaixo do recomendado 70): ${score.reasons.join('; ')}`,
-      );
-    }
     if (bestFreight == null) {
-      warnings.push('Frete para o Brasil não cotado pela CJ — confirmar antes de publicar ou pedir.');
+      // Sem cotação o score é parcial (prazo e rastreio desconhecidos) e
+      // a importação passou com aviso — deixa isso explícito na tela.
+      warnings.push(
+        `Frete para o Brasil não cotado pela CJ mesmo com CEP de destino — confirmar antes de publicar ou pedir. Score parcial ${score.score}/100 (avaliação incompleta: ${score.reasons.join('; ')}).`,
+      );
     } else {
+      if (score.score < 100 && score.reasons.length > 0) {
+        warnings.push(`Score do fornecedor ${score.score}/100: ${score.reasons.join('; ')}.`);
+      }
       warnings.push(
         `Frete CJ não incluído no custo (a opção mais rápida para o Brasil custa ${bestFreight.freightUsd.toFixed(2)} USD). Inclua uma margem para o frete ou cobre o frete no checkout.`,
       );
