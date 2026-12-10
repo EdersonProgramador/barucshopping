@@ -3,7 +3,7 @@ import Link from '@/components/common/link';
 
 export function AnnouncementBar() {
   return (
-    <div className="bg-foreground text-background">
+    <div className="bg-brand-500 text-[#1c1808]">
       <Link
         href="/register"
         className="container flex h-9 items-center justify-center gap-2 text-[11px] font-semibold uppercase tracking-widest transition-opacity hover:opacity-80"

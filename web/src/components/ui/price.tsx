@@ -18,9 +18,9 @@ export function Price({ product, size = 'md', className, showInstallments }: Pri
       <div className="flex flex-wrap items-baseline gap-x-2">
         <span
           className={cn(
-            'font-display font-bold tracking-tight',
+            'font-display font-black tracking-tight',
             size === 'sm' && 'text-sm',
-            size === 'md' && 'text-lg',
+            size === 'md' && 'text-[1.32rem] leading-none',
             size === 'lg' && 'text-3xl'
           )}
         >
@@ -38,7 +38,12 @@ export function Price({ product, size = 'md', className, showInstallments }: Pri
         )}
       </div>
       {installments && (
-        <span className={cn('text-muted-foreground', size === 'lg' ? 'text-sm' : 'text-xs')}>
+        <span
+          className={cn(
+            'font-semibold text-emerald-600 dark:text-emerald-400',
+            size === 'lg' ? 'text-sm' : 'text-xs'
+          )}
+        >
           {formatInstallments(finalPrice(product))}
         </span>
       )}

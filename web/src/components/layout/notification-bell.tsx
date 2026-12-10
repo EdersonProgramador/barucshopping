@@ -40,7 +40,7 @@ function NotificationRow({ item, onGo }: { item: Notification; onGo: (link: stri
   );
 }
 
-export function NotificationBell() {
+export function NotificationBell({ className }: { className?: string }) {
   const { isAuthenticated } = useAuth();
   const [open, setOpen] = useState(false);
   const navigate = useNavigate();
@@ -75,7 +75,10 @@ export function NotificationBell() {
           if (!open && unread > 0) markRead.mutate();
         }}
         aria-label={`Notificações${unread > 0 ? ` (${unread} não lidas)` : ''}`}
-        className="relative flex h-10 w-10 items-center justify-center rounded-xl transition-colors hover:bg-muted"
+        className={cn(
+          'relative flex h-10 w-10 items-center justify-center rounded-xl transition-colors hover:bg-muted',
+          className
+        )}
       >
         <Bell className="h-5 w-5" />
         {unread > 0 && (

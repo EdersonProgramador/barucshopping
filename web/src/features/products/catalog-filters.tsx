@@ -28,10 +28,10 @@ export function CatalogFilters({ filters, onChange, onClear }: CatalogFiltersPro
   );
 
   return (
-    <aside aria-label="Filtros" className="space-y-7">
+    <aside aria-label="Filtros" className="space-y-6 rounded-[14px] border border-border bg-card p-4 shadow-sm">
       <div className="flex items-center justify-between">
-        <h2 className="flex items-center gap-2 font-display text-base font-semibold">
-          <SlidersHorizontal className="h-4 w-4" aria-hidden /> Filtros
+        <h2 className="flex items-center gap-2 font-display text-[0.95rem] font-bold">
+          <SlidersHorizontal className="h-4 w-4" aria-hidden /> Filtrar produtos
         </h2>
         {hasFilters && (
           <Button variant="ghost" size="sm" onClick={onClear} className="h-8 text-xs">
@@ -42,7 +42,7 @@ export function CatalogFilters({ filters, onChange, onClear }: CatalogFiltersPro
 
       {/* Categories */}
       <fieldset className="space-y-2.5">
-        <legend className="mb-2 text-sm font-semibold">Categorias</legend>
+        <legend className="mb-2 text-[0.78rem] font-bold uppercase tracking-[0.08em] text-muted-foreground">Categorias</legend>
         <button
           onClick={() => onChange({ category: undefined })}
           className={cn(
@@ -72,8 +72,8 @@ export function CatalogFilters({ filters, onChange, onClear }: CatalogFiltersPro
       </fieldset>
 
       {/* Price range (in reais, converted to cents) */}
-      <fieldset className="space-y-3">
-        <legend className="text-sm font-semibold">Preço</legend>
+      <fieldset className="space-y-3 border-t border-border pt-5">
+        <legend className="text-[0.78rem] font-bold uppercase tracking-[0.08em] text-muted-foreground">Preço</legend>
         <div className="flex items-center gap-2">
           <label className="sr-only" htmlFor="min-price">Preço mínimo</label>
           <input
@@ -104,8 +104,8 @@ export function CatalogFilters({ filters, onChange, onClear }: CatalogFiltersPro
       </fieldset>
 
       {/* Rating */}
-      <fieldset className="space-y-2">
-        <legend className="mb-1 text-sm font-semibold">Avaliação mínima</legend>
+      <fieldset className="space-y-2 border-t border-border pt-5">
+        <legend className="mb-1 text-[0.78rem] font-bold uppercase tracking-[0.08em] text-muted-foreground">Avaliação mínima</legend>
         {[4, 3, 2].map((rating) => (
           <button
             key={rating}
@@ -123,7 +123,7 @@ export function CatalogFilters({ filters, onChange, onClear }: CatalogFiltersPro
       </fieldset>
 
       {/* Toggles */}
-      <fieldset className="space-y-3">
+      <fieldset className="space-y-3 border-t border-border pt-5">
         <legend className="sr-only">Outros filtros</legend>
         <label className="flex cursor-pointer items-center gap-3 text-sm">
           <input
@@ -164,30 +164,32 @@ export function CatalogFilters({ filters, onChange, onClear }: CatalogFiltersPro
 
       {/* Brands (prévia v2) — só aparecem quando há marcas no catálogo. */}
       {filterOptions && filterOptions.brands.length > 0 && (
-        <fieldset className="space-y-2">
-          <legend className="mb-1 text-sm font-semibold">Marca</legend>
-          {filterOptions.brands.map((brand) => (
-            <button
-              key={brand}
-              onClick={() => onChange({ brand: filters.brand === brand ? undefined : brand })}
-              aria-pressed={filters.brand === brand}
-              className={cn(
-                'block w-full rounded-lg px-3 py-1.5 text-left text-sm transition-colors',
-                filters.brand === brand
-                  ? 'bg-brand-500/10 font-medium text-brand-600 dark:text-brand-400'
-                  : 'text-muted-foreground hover:bg-muted'
-              )}
-            >
-              {brand}
-            </button>
-          ))}
+        <fieldset className="space-y-2 border-t border-border pt-5">
+          <legend className="mb-1 text-[0.78rem] font-bold uppercase tracking-[0.08em] text-muted-foreground">Marca</legend>
+          <div className="flex flex-wrap gap-2">
+            {filterOptions.brands.map((brand) => (
+              <button
+                key={brand}
+                onClick={() => onChange({ brand: filters.brand === brand ? undefined : brand })}
+                aria-pressed={filters.brand === brand}
+                className={cn(
+                  'rounded-full border px-3 py-1.5 text-xs font-medium transition-colors',
+                  filters.brand === brand
+                    ? 'border-brand-500 bg-brand-500/10 font-semibold text-brand-600 dark:text-brand-400'
+                    : 'border-border text-muted-foreground hover:border-muted-foreground/40'
+                )}
+              >
+                {brand}
+              </button>
+            ))}
+          </div>
         </fieldset>
       )}
 
       {/* Sizes (prévia v2) — só aparecem quando há tamanhos no catálogo. */}
       {filterOptions && filterOptions.sizes.length > 0 && (
-        <fieldset className="space-y-2">
-          <legend className="mb-1 text-sm font-semibold">Tamanho</legend>
+        <fieldset className="space-y-2 border-t border-border pt-5">
+          <legend className="mb-1 text-[0.78rem] font-bold uppercase tracking-[0.08em] text-muted-foreground">Tamanho</legend>
           <div className="flex flex-wrap gap-2">
             {filterOptions.sizes.map((size) => (
               <button
@@ -206,6 +208,16 @@ export function CatalogFilters({ filters, onChange, onClear }: CatalogFiltersPro
             ))}
           </div>
         </fieldset>
+      )}
+
+      {hasFilters && (
+        <Button
+          variant="outline"
+          onClick={onClear}
+          className="w-full border-brand-500 text-brand-600 hover:bg-brand-500/10 dark:text-brand-400"
+        >
+          Limpar todos os filtros
+        </Button>
       )}
     </aside>
   );

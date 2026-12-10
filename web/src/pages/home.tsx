@@ -1,30 +1,22 @@
 import { lazy, Suspense, type ComponentProps } from 'react';
 import { usePageMeta } from '@/hooks/use-page-meta';
 import { Hero } from '@/features/home/hero';
-import { Marquee } from '@/features/home/marquee';
 import { ProductRail } from '@/features/home/product-rail';
 import { DeferredSection } from '@/components/common/deferred-section';
 import { TrustStrip } from '@/features/home/trust-strip';
 import { SeasonalBanner } from '@/features/home/seasonal-banner';
 import { CategoryChips } from '@/features/home/category-chips';
+import { NewStrip } from '@/features/home/new-strip';
+import { FlashDeals } from '@/features/home/flash-deals';
 import { useProducts } from '@/hooks/use-products';
 import { EmptyState } from '@/components/ui/empty-state';
 import { PackageSearch } from 'lucide-react';
 
-const CategoriesSection = lazy(() =>
-  import('@/features/home/categories-section').then((m) => ({ default: m.CategoriesSection }))
+const CampaignsOfYear = lazy(() =>
+  import('@/features/home/campaigns-year').then((m) => ({ default: m.CampaignsOfYear }))
 );
-const TechShowcase = lazy(() =>
-  import('@/features/home/tech-showcase').then((m) => ({ default: m.TechShowcase }))
-);
-const BigType = lazy(() =>
-  import('@/features/home/big-type').then((m) => ({ default: m.BigType }))
-);
-const PromoBanner = lazy(() =>
-  import('@/features/home/promo-banner').then((m) => ({ default: m.PromoBanner }))
-);
-const Newsletter = lazy(() =>
-  import('@/features/home/newsletter').then((m) => ({ default: m.Newsletter }))
+const MergedInV2 = lazy(() =>
+  import('@/features/home/merged-v2').then((m) => ({ default: m.MergedInV2 }))
 );
 
 function SectionFallback({ height = 320 }: { height?: number }) {
@@ -40,6 +32,12 @@ function DeferredRail(props: ComponentProps<typeof ProductRail> & { minHeight?: 
   );
 }
 
+/**
+ * Home no layout da prévia v2 (ordem): hero da campanha sazonal, faixa
+ * sazonal, confiança, novidades, categorias em círculos, ofertas
+ * relâmpago, mais vendidos, campanhas do ano e seção escura "Nesta v2".
+ * O formulário de newsletter continua no rodapé.
+ */
 export default function HomePage() {
   usePageMeta();
   // Catálogo vazio = nenhuma vitrine tem o que mostrar: em vez de uma home
@@ -51,8 +49,8 @@ export default function HomePage() {
     <>
       <Hero />
       <SeasonalBanner />
-      <Marquee />
       <TrustStrip />
+      <NewStrip />
       <CategoryChips />
 
       {catalogEmpty ? (
@@ -65,69 +63,31 @@ export default function HomePage() {
         </div>
       ) : (
         <>
-          <ProductRail
-            eyebrow="Acabou de chegar"
-            title="Lançamentos"
-            description="As novidades mais recentes da loja — antes que esgotem."
-            href="/products?sort=newest"
-            filters={{ sort: 'newest', limit: 4 }}
-          />
-
-          <DeferredSection minHeight={420}>
-            <Suspense fallback={<SectionFallback height={420} />}>
-              <CategoriesSection />
-            </Suspense>
-          </DeferredSection>
-
-          <DeferredSection minHeight={560}>
-            <Suspense fallback={<SectionFallback height={560} />}>
-              <TechShowcase />
-            </Suspense>
-          </DeferredSection>
-
-          <DeferredRail
-            eyebrow="Seleção Baruc"
-            title="Destaques da semana"
-            description="A curadoria do nosso time com o melhor da loja."
-            href="/products?featured=true"
-            filters={{ featured: true, limit: 8 }}
-            minHeight={420}
-          />
-
-          <DeferredSection minHeight={220}>
-            <Suspense fallback={<SectionFallback height={220} />}>
-              <BigType />
-            </Suspense>
-          </DeferredSection>
-
-          <DeferredSection minHeight={520}>
-            <Suspense fallback={<SectionFallback height={520} />}>
-              <PromoBanner />
-            </Suspense>
-          </DeferredSection>
-
-          <DeferredRail
-            eyebrow="Por tempo limitado"
-            title="Ofertas imperdíveis"
-            description="Descontos reais nos produtos mais desejados."
-            href="/products?onSale=true"
-            filters={{ onSale: true, sort: 'discount', limit: 4 }}
-          />
+          <FlashDeals />
 
           <DeferredRail
             eyebrow="Os queridinhos"
             title="Mais vendidos"
             href="/products?sort=bestselling"
-            filters={{ sort: 'bestselling', limit: 4 }}
+            filters={{ sort: 'bestselling', limit: 8 }}
           />
         </>
       )}
 
-      <DeferredSection minHeight={420}>
-        <Suspense fallback={<SectionFallback height={420} />}>
-          <Newsletter />
+      <DeferredSection minHeight={320}>
+        <Suspense fallback={<SectionFallback height={320} />}>
+          <CampaignsOfYear />
         </Suspense>
       </DeferredSection>
+
+      <DeferredSection minHeight={420}>
+        <Suspense fallback={<SectionFallback height={420} />}>
+          <MergedInV2 />
+        </Suspense>
+      </DeferredSection>
+
+      {/* Espaço final antes do rodapé (a seção escura é a última da home). */}
+      <div className="pb-12" aria-hidden />
     </>
   );
 }

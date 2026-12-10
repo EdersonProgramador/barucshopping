@@ -26,9 +26,10 @@ function getSystemTheme(): 'light' | 'dark' {
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<Theme>(() => {
     const stored = localStorage.getItem(STORAGE_KEY);
-    // Brand default is dark; only honor an explicit light preference
+    // Brand default is light (prévia v2); an explicit light/dark choice wins,
+    // otherwise the OS preference decides.
     if (stored === 'light' || stored === 'dark') return stored;
-    return 'dark';
+    return 'system';
   });
   const [systemTheme, setSystemTheme] = useState<'light' | 'dark'>(getSystemTheme);
 

@@ -62,11 +62,11 @@ export function Footer() {
   }
 
   return (
-    <footer className="overflow-hidden border-t border-border bg-muted/30">
+    <footer className="overflow-hidden border-t border-white/10 bg-[#141310] text-[#cfc8ae]">
       {/* Big closing CTA */}
-      <div className="border-b border-border">
+      <div className="border-b border-white/10">
         <div className="container flex flex-col items-start justify-between gap-6 py-16 md:flex-row md:items-center">
-          <h2 className="font-heading text-4xl uppercase leading-[0.95] sm:text-6xl">
+          <h2 className="font-heading text-4xl uppercase leading-[0.95] text-white sm:text-6xl">
             <SplitReveal text="Pronto para o" stagger={0.05} />
             <br />
             <span className="gradient-text">
@@ -89,13 +89,13 @@ export function Footer() {
       <div className="container grid gap-12 py-14 md:grid-cols-2 lg:grid-cols-[1.3fr_repeat(3,0.8fr)_1.3fr]">
         <div className="space-y-5">
           <Logo />
-          <p className="max-w-xs text-sm text-muted-foreground">
+          <p className="max-w-xs text-sm text-white/60">
             Praticidade, confiança e ofertas para você. Sua experiência premium começa na Baruc
             Shopping.
           </p>
           {/* Dados da loja — CNPJ e WhatsApp da conta Dropi (09/12/2026); o dono
               deve confirmar antes de publicar. Endereço não publicado aqui. */}
-          <address className="space-y-1 text-sm not-italic text-muted-foreground">
+          <address className="space-y-1 text-sm not-italic text-white/60">
             <p>CNPJ 13.143.403/0001-31</p>
             <p>
               WhatsApp:{' '}
@@ -103,7 +103,7 @@ export function Footer() {
                 href="https://wa.me/5511934834957"
                 target="_blank"
                 rel="noreferrer"
-                className="font-medium text-foreground underline-offset-2 hover:underline"
+                className="font-medium text-white underline-offset-2 hover:underline"
               >
                 (11) 93483-4957
               </a>
@@ -112,13 +112,13 @@ export function Footer() {
               E-mail:{' '}
               <a
                 href="mailto:edersoncronogramadiario@gmail.com"
-                className="font-medium text-foreground underline-offset-2 hover:underline"
+                className="font-medium text-white underline-offset-2 hover:underline"
               >
                 edersoncronogramadiario@gmail.com
               </a>
             </p>
           </address>
-          <p className="flex items-center gap-2 text-xs text-muted-foreground">
+          <p className="flex items-center gap-2 text-xs text-white/60">
             <span className="relative flex h-2 w-2">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-60" />
               <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
@@ -129,7 +129,7 @@ export function Footer() {
 
         {sections.map((section) => (
           <nav key={section.title} aria-label={section.title}>
-            <h3 className="mb-4 text-xs font-bold uppercase tracking-widest text-muted-foreground">
+            <h3 className="mb-4 text-xs font-bold uppercase tracking-widest text-white/70">
               {section.title}
             </h3>
             <ul className="space-y-2.5">
@@ -137,7 +137,7 @@ export function Footer() {
                 <li key={link.label}>
                   <Link
                     href={link.href}
-                    className="group inline-flex items-center gap-1 text-sm text-muted-foreground transition-colors hover:text-foreground"
+                    className="group inline-flex items-center gap-1 text-sm text-white/60 transition-colors hover:text-white"
                   >
                     <span className="inline-block h-px w-0 bg-brand-500 transition-all duration-300 group-hover:w-3" aria-hidden />
                     <span className="transition-transform duration-300 group-hover:translate-x-0.5">
@@ -151,10 +151,10 @@ export function Footer() {
         ))}
 
         <div className="space-y-4">
-          <h3 className="text-xs font-bold uppercase tracking-widest text-muted-foreground">
+          <h3 className="text-xs font-bold uppercase tracking-widest text-white/70">
             Receba as ofertas
           </h3>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-white/60">
             Lançamentos e ofertas exclusivas, sem spam. Cupom de 10% na primeira compra.
           </p>
           <form onSubmit={handleSubscribe} className="flex gap-2">
@@ -168,7 +168,7 @@ export function Footer() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="voce@email.com"
-              className="h-11 min-w-0 flex-1 rounded-xl border border-border bg-card px-4 text-sm focus:border-brand-500 focus:outline-none"
+              className="h-11 min-w-0 flex-1 rounded-xl border border-white/20 bg-white/5 px-4 text-sm text-white placeholder:text-white/40 focus:border-brand-400 focus:outline-none"
             />
             <button
               type="submit"
@@ -183,18 +183,18 @@ export function Footer() {
       </div>
 
       {/* Trust bar */}
-      <Reveal className="container flex flex-wrap items-center justify-between gap-4 border-t border-border py-5">
+      <Reveal className="container flex flex-wrap items-center justify-between gap-4 border-t border-white/10 py-5">
         <div className="flex flex-wrap items-center gap-2">
           {paymentMethods.map((method) => (
             <span
               key={method}
-              className="rounded-lg border border-border bg-card px-3 py-1.5 text-xs font-semibold text-muted-foreground"
+              className="rounded-lg border border-white/25 bg-transparent px-3 py-1.5 text-xs font-semibold text-white/70"
             >
               {method}
             </span>
           ))}
         </div>
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <p className="flex items-center gap-1.5 text-xs text-white/60">
           <Lock className="h-3.5 w-3.5 text-emerald-500" aria-hidden />
           Compra 100% segura · pagamento via Mercado Pago
         </p>
@@ -206,12 +206,12 @@ export function Footer() {
           text="BARUC SHOPPING"
           by="chars"
           stagger={0.05}
-          className="block select-none text-center font-heading text-[10vw] uppercase leading-none text-foreground/10"
+          className="block select-none text-center font-heading text-[10vw] uppercase leading-none text-white/10"
         />
       </div>
 
-      <div className="border-t border-border">
-        <div className="container flex flex-col items-center justify-between gap-3 py-6 text-xs text-muted-foreground sm:flex-row">
+      <div className="border-t border-white/10">
+        <div className="container flex flex-col items-center justify-between gap-3 py-6 text-xs text-white/50 sm:flex-row">
           <p>© {new Date().getFullYear()} Baruc Shopping. Todos os direitos reservados.</p>
           <div className="flex items-center gap-4">
             <p>Feito com React 19, Express e Prisma</p>
@@ -219,7 +219,7 @@ export function Footer() {
               <button
                 onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
                 aria-label="Voltar ao topo"
-                className="flex h-10 w-10 items-center justify-center rounded-full border border-border transition-colors hover:border-brand-500 hover:text-brand-500"
+                className="flex h-10 w-10 items-center justify-center rounded-full border border-white/20 transition-colors hover:border-brand-400 hover:text-brand-400"
               >
                 <ArrowUp className="h-4 w-4" />
               </button>

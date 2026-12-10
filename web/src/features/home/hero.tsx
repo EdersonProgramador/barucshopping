@@ -1,159 +1,97 @@
-import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
-import { ArrowRight, ChevronDown } from 'lucide-react';
+import { ArrowRight, Gift } from 'lucide-react';
 import Link from '@/components/common/link';
-import { SplitReveal } from '@/components/common/split-reveal';
-import { Magnetic } from '@/components/common/magnetic';
+import Image from '@/components/common/image';
+import { daysLeftInSeason, getSeasonalTheme } from '@/lib/seasonality';
 
-const VIDEO_SRC = '/bg-hero.mp4';
-
-function canLoadHeroVideo() {
-  if (typeof window === 'undefined') return false;
-  const connection = (
-    navigator as Navigator & {
-      connection?: { saveData?: boolean; effectiveType?: string };
-    }
-  ).connection;
-  if (connection?.saveData) return false;
-  if (connection?.effectiveType === 'slow-2g' || connection?.effectiveType === '2g') {
-    return false;
-  }
-  return true;
-}
-
+/**
+ * Hero da prévia v2: campanha sazonal em duas colunas — texto à esquerda
+ * (selo da data, título, subtítulo, CTAs) e foto da campanha à direita
+ * com selo dourado de contagem regressiva. Textos, gradiente e imagem
+ * vêm do tema sazonal ativo (lib/seasonality.ts); fora de qualquer
+ * janela vale o tema padrão da loja. Nenhum desconto é inventado:
+ * o selo mostra os dias restantes da campanha, calculados da janela real.
+ */
 export function Hero() {
-  const [videoReady, setVideoReady] = useState(false);
-  const [videoFailed, setVideoFailed] = useState(false);
-  const [loadVideo, setLoadVideo] = useState(false);
-
-  // Defer video until after first paint so text/LCP wins the network
-  useEffect(() => {
-    if (!canLoadHeroVideo()) return;
-
-    let cancelled = false;
-    const isMobile = window.matchMedia('(max-width: 768px)').matches;
-    const start = () => {
-      if (!cancelled) setLoadVideo(true);
-    };
-
-    // Mobile: start sooner so the clip appears in the first viewport
-    const ric = window.requestIdleCallback?.(start, { timeout: isMobile ? 900 : 2500 });
-    const fallback = window.setTimeout(start, isMobile ? 600 : 2000);
-
-    return () => {
-      cancelled = true;
-      if (ric != null) window.cancelIdleCallback?.(ric);
-      window.clearTimeout(fallback);
-    };
-  }, []);
+  const theme = getSeasonalTheme();
+  const isCampaign = theme.id !== 'default';
+  const daysLeft = isCampaign ? daysLeftInSeason(theme) : 0;
 
   return (
-    <section className="relative flex h-[min(78vh,720px)] min-h-[480px] items-end overflow-hidden bg-zinc-950 text-white sm:min-h-[520px]">
-      <div className="absolute inset-0">
-        <div
-          aria-hidden
-          className="absolute inset-0 animate-slow-zoom bg-[radial-gradient(ellipse_at_30%_20%,rgba(212,175,55,0.28),transparent_55%),radial-gradient(ellipse_at_80%_70%,rgba(47,107,255,0.22),transparent_50%),linear-gradient(160deg,#050B18_0%,#0A1128_55%,#0F1A33_100%)]"
-        />
-
-        {loadVideo && !videoFailed && (
-          <video
-            autoPlay
-            muted
-            loop
-            playsInline
-            preload="metadata"
-            onCanPlay={() => setVideoReady(true)}
-            onError={() => setVideoFailed(true)}
-            className={`absolute inset-0 h-full w-full object-cover object-[center_28%] sm:object-center transition-opacity duration-1000 ${
-              videoReady ? 'opacity-100' : 'opacity-0'
-            }`}
-          >
-            <source src={VIDEO_SRC} type="video/mp4" />
-          </video>
-        )}
-      </div>
-
-      <div
-        className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-black/35 sm:from-black/85 sm:via-black/25 sm:to-black/30"
-        aria-hidden
-      />
-      <div className="absolute inset-0 bg-gradient-to-r from-black/55 to-transparent sm:from-black/40" aria-hidden />
-
-      <div className="container relative pb-16 sm:pb-20 md:pb-28">
-        <motion.p
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.5 }}
-          className="mb-4 text-xs font-bold uppercase tracking-[0.35em] text-white/80"
-        >
-          Baruc Shopping
-        </motion.p>
-
-        <h1 className="max-w-4xl font-heading text-[2.65rem] uppercase leading-[0.92] tracking-[0.04em] drop-shadow-[0_2px_24px_rgba(0,0,0,0.55)] sm:text-7xl md:text-8xl">
-          <SplitReveal
-            text="Seu"
-            by="chars"
-            onMount
-            delay={0.15}
-            stagger={0.035}
-            className="text-white"
-          />{' '}
-          <SplitReveal
-            text="shopping online"
-            by="chars"
-            onMount
-            delay={0.4}
-            stagger={0.03}
-            className="text-[#E0C05A]"
-          />
-        </h1>
-
-        <motion.p
-          initial={{ opacity: 0, y: 24 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.25 }}
-          className="mt-5 max-w-md text-base text-white/80 sm:text-lg"
-        >
-          Praticidade, <span className="text-brand-300">confiança</span> e{' '}
-          <span className="text-brand-300">ofertas</span> para você. Sua experiência premium começa
-          aqui.
-        </motion.p>
-
-        <motion.div
-          initial={{ opacity: 0, y: 24 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.6, delay: 0.4 }}
-          className="mt-8 flex flex-wrap gap-3"
-        >
-          <Magnetic>
+    <section className="container pt-4" aria-label="Campanha em destaque">
+      <motion.div
+        initial={{ opacity: 0, y: 16 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, ease: 'easeOut' }}
+        className="relative grid overflow-hidden rounded-[20px] shadow-soft lg:min-h-[320px] lg:grid-cols-[1.05fr_0.95fr]"
+        style={{ background: theme.gradient }}
+      >
+        <div className="flex flex-col items-start justify-center gap-4 px-6 py-8 sm:px-9 sm:py-10 lg:px-10">
+          <span className="text-[0.78rem] font-extrabold uppercase tracking-[0.18em] text-brand-400">
+            {isCampaign ? `Especial de ${theme.name}` : theme.badge}
+          </span>
+          <h1 className="font-display text-[clamp(1.7rem,3.4vw,2.6rem)] font-black leading-[1.08] text-white">
+            {theme.headline}
+          </h1>
+          <p className="max-w-lg text-base leading-relaxed text-[#d8d2bf]">
+            {theme.subheadline}
+          </p>
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <Link
+              href="/products?onSale=true"
+              className="inline-flex items-center gap-2 rounded-[10px] bg-brand-400 px-5 py-3 text-sm font-extrabold text-[#1c1808] shadow-soft transition-colors hover:bg-brand-300"
+            >
+              {theme.cta}
+              <ArrowRight className="h-4 w-4" aria-hidden />
+            </Link>
             <Link
               href="/products"
-              className="group flex items-center gap-2 rounded-full gradient-brand px-8 py-3.5 text-sm font-bold uppercase tracking-wide text-navy-950 shadow-glow transition-transform active:scale-[0.98]"
+              className="inline-flex items-center rounded-[10px] border-[1.5px] border-white/45 px-5 py-3 text-sm font-bold text-white transition-colors hover:border-white hover:bg-white/10"
             >
-              Comprar agora
-              <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+              Ideias de presente
             </Link>
-          </Magnetic>
+          </div>
+        </div>
 
-          <Magnetic strength={0.25}>
-            <Link
-              href="/products?sort=newest"
-              className="flex items-center rounded-full border border-brand-400/70 px-8 py-3.5 text-sm font-bold uppercase tracking-wide text-brand-300 backdrop-blur-sm transition-colors hover:border-brand-300 hover:bg-brand-400/10"
+        <div className="relative min-h-[190px] lg:min-h-0">
+          {theme.image ? (
+            <>
+              <Image
+                src={theme.image}
+                alt={`Campanha ${theme.name}`}
+                fill
+                sizes="(max-width: 1024px) 100vw, 50vw"
+                className="object-cover"
+              />
+              <div
+                className="absolute inset-0"
+                style={{
+                  background:
+                    'linear-gradient(90deg, rgba(10,10,8,0.55) 0%, rgba(10,10,8,0) 38%)',
+                }}
+                aria-hidden
+              />
+            </>
+          ) : (
+            <div
+              className="absolute inset-0 flex items-center justify-center"
+              style={{
+                background: `radial-gradient(60% 80% at 70% 40%, ${theme.accent}33 0%, transparent 70%)`,
+              }}
+              aria-hidden
             >
-              Ver coleção
-            </Link>
-          </Magnetic>
-        </motion.div>
-      </div>
-
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1, y: [0, 8, 0] }}
-        transition={{ delay: 1.2, y: { repeat: Infinity, duration: 1.8 } }}
-        className="absolute bottom-6 left-1/2 hidden -translate-x-1/2 md:block"
-        aria-hidden
-      >
-        <ChevronDown className="h-6 w-6 text-white/50" />
+              <Gift className="h-24 w-24 text-white/15" aria-hidden />
+            </div>
+          )}
+          {isCampaign && daysLeft > 0 && (
+            <div className="absolute bottom-4 right-4 rounded-xl bg-brand-400 px-3.5 py-2.5 text-[#1c1808] shadow-lift">
+              <span className="block text-xl font-black leading-none">
+                Faltam {daysLeft} {daysLeft === 1 ? 'dia' : 'dias'}
+              </span>
+              <span className="mt-1 block text-xs font-semibold">para {theme.name}</span>
+            </div>
+          )}
+        </div>
       </motion.div>
     </section>
   );

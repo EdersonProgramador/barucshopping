@@ -1,8 +1,9 @@
 import { Moon, Sun } from 'lucide-react';
 import { useTheme } from '@/providers/theme-provider';
 import { Tooltip } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
 
-export function ThemeToggle() {
+export function ThemeToggle({ className }: { className?: string }) {
   const { resolvedTheme, setTheme } = useTheme();
   const isDark = resolvedTheme === 'dark';
 
@@ -11,7 +12,10 @@ export function ThemeToggle() {
       <button
         onClick={() => setTheme(isDark ? 'light' : 'dark')}
         aria-label={isDark ? 'Ativar modo claro' : 'Ativar modo escuro'}
-        className="flex h-10 w-10 items-center justify-center rounded-xl transition-colors hover:bg-muted"
+        className={cn(
+          'flex h-10 w-10 items-center justify-center rounded-xl transition-colors hover:bg-muted',
+          className
+        )}
       >
         {isDark ? <Sun className="h-5 w-5" /> : <Moon className="h-5 w-5" />}
       </button>

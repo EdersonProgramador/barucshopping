@@ -111,7 +111,7 @@ export function Catalog() {
   return (
     <div className="container py-10">
       <div className="mb-8 space-y-1">
-        <h1 className="font-display text-3xl font-bold tracking-tight">
+        <h1 className="font-display text-3xl font-black tracking-tight">
           {filters.search ? `Resultados para “${filters.search}”` : 'Todos os produtos'}
         </h1>
         <p aria-live="polite" className="text-sm text-muted-foreground">
@@ -119,9 +119,9 @@ export function Catalog() {
         </p>
       </div>
 
-      <div className="grid gap-10 lg:grid-cols-[240px_1fr]">
+      <div className="grid gap-6 lg:grid-cols-[248px_1fr]">
         <div className="hidden lg:block">
-          <div className="sticky top-24">
+          <div className="sticky top-28">
             <CatalogFilters filters={filters} onChange={updateFilters} onClear={clearFilters} />
           </div>
         </div>

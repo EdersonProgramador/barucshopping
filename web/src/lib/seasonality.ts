@@ -64,7 +64,7 @@ export const DEFAULT_THEME: SeasonalTheme = {
     'Eletrônicos, casa e cozinha, moda, beleza, esporte e lazer, brinquedos e muito mais — com preço justo e entrega no prazo.',
   cta: 'Ver ofertas',
   accent: '#D4AF37',
-  gradient: 'linear-gradient(120deg, #0A1128 0%, #1A2A4A 55%, #3A2E0A 100%)',
+  gradient: 'linear-gradient(115deg, #141310 0%, #2a2110 100%)',
   image: null,
   window: () => ({ start: new Date(0), end: new Date(8640000000000000) }),
 };
@@ -289,6 +289,13 @@ export function getSeasonalTheme(date: Date = new Date()): SeasonalTheme {
   // Se duas janelas se sobrepuserem, vale a que começou por último.
   active.sort((a, b) => b.window(year).start.getTime() - a.window(year).start.getTime());
   return active[0];
+}
+
+/** Dias restantes até o fim da janela da campanha (0 quando encerrada). */
+export function daysLeftInSeason(theme: SeasonalTheme, date: Date = new Date()): number {
+  const { end } = theme.window(date.getFullYear());
+  const diff = Math.ceil((end.getTime() - date.getTime()) / 86_400_000);
+  return Math.max(0, diff);
 }
 
 /** Próximas campanhas a partir de uma data (para planejar vitrine e estoque). */

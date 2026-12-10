@@ -7,7 +7,7 @@ const config: Config = {
     container: {
       center: true,
       padding: '1rem',
-      screens: { '2xl': '1280px' },
+      screens: { '2xl': '1240px' },
     },
     extend: {
       colors: {
@@ -23,8 +23,8 @@ const config: Config = {
           100: '#F5E9C8',
           200: '#EBD48A',
           300: '#E0C05A',
-          400: '#D4AF37',
-          500: '#C9A227',
+          400: '#E3B93C',
+          500: '#B98A1C',
           600: '#A8841C',
           700: '#866616',
           800: '#5C4510',

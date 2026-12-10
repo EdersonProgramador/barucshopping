@@ -54,44 +54,51 @@ export function HeaderSearch({ className, autoFocus = false }: { className?: str
 
   return (
     <div ref={boxRef} className={cn('relative', className)}>
-      <div className="flex h-11 items-center gap-2 rounded-full border border-border bg-muted/60 px-4 transition-colors focus-within:border-brand-500 focus-within:bg-card">
-        <Search className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-        <label htmlFor="header-search" className="sr-only">
-          Buscar produtos
-        </label>
-        <input
-          id="header-search"
-          autoFocus={autoFocus}
-          value={term}
-          onChange={(e) => {
-            setTerm(e.target.value);
-            setOpen(true);
-          }}
-          onFocus={() => {
-            setFocused(true);
-            setOpen(true);
-          }}
-          onBlur={() => setFocused(false)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') goToCatalog(term);
-            if (e.key === 'Escape') setOpen(false);
-          }}
-          placeholder="Busque por celular, sofá, tênis, panela…"
-          autoComplete="off"
-          className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/70"
-        />
-        {term && (
-          <button
-            onClick={() => setTerm('')}
-            aria-label="Limpar busca"
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            <X className="h-3.5 w-3.5" />
-          </button>
-        )}
-        <kbd className="hidden shrink-0 rounded-md border border-border bg-muted px-1.5 py-0.5 text-[10px] font-semibold text-muted-foreground xl:inline">
-          Ctrl K
-        </kbd>
+      <div className="flex h-11 items-stretch overflow-hidden rounded-[10px] bg-white ring-1 ring-white/25 transition-shadow focus-within:ring-2 focus-within:ring-brand-400">
+        <div className="flex min-w-0 flex-1 items-center gap-2 px-3.5">
+          <Search className="h-4 w-4 shrink-0 text-[#55534e]" aria-hidden />
+          <label htmlFor="header-search" className="sr-only">
+            Buscar produtos
+          </label>
+          <input
+            id="header-search"
+            autoFocus={autoFocus}
+            value={term}
+            onChange={(e) => {
+              setTerm(e.target.value);
+              setOpen(true);
+            }}
+            onFocus={() => {
+              setFocused(true);
+              setOpen(true);
+            }}
+            onBlur={() => setFocused(false)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') goToCatalog(term);
+              if (e.key === 'Escape') setOpen(false);
+            }}
+            placeholder="Busque por produto, marca… pode digitar com erro, a gente entende"
+            autoComplete="off"
+            className="h-full min-w-0 flex-1 bg-transparent text-sm text-[#191919] outline-none placeholder:text-[#55534e]/70"
+          />
+          {term && (
+            <button
+              onClick={() => setTerm('')}
+              aria-label="Limpar busca"
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[#55534e] transition-colors hover:bg-black/5 hover:text-[#191919]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+        <button
+          onClick={() => goToCatalog(term)}
+          aria-label="Buscar"
+          className="flex shrink-0 items-center gap-1.5 bg-brand-400 px-4 text-sm font-extrabold text-[#1c1808] transition-colors hover:bg-brand-300"
+        >
+          <Search className="h-4 w-4" aria-hidden />
+          Buscar
+        </button>
       </div>
 
       {showSuggestions && (

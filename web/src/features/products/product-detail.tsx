@@ -22,11 +22,11 @@ import { ProductGrid } from './product-grid';
 import { RecentlyViewed } from './recently-viewed';
 import { ShippingEstimator } from './shipping-estimator';
 import { StockAlertForm } from './stock-alert-form';
-import { SocialProof } from './social-proof';
 import { BoughtTogether } from './bought-together';
 import { SectionHeader } from '@/features/home/section-header';
 import NotFoundPage from '@/pages/not-found';
-import { finalPrice } from '@/lib/utils';
+import { finalPrice, formatDeliveryRange, formatPrice } from '@/lib/utils';
+import { FREE_SHIPPING_THRESHOLD } from '@/features/cart/free-shipping-bar';
 import { trackAddToCart, trackProductView } from '@/lib/analytics';
 
 // Recharts only downloads when someone actually opens a product page
@@ -61,7 +61,7 @@ export function ProductDetail({ slug }: { slug: string }) {
 
   if (isLoading || !product) {
     return (
-      <div className="container grid gap-12 py-10 lg:grid-cols-2">
+      <div className="container grid gap-6 py-10 lg:grid-cols-[1fr_1.1fr_0.85fr]">
         <Skeleton className="aspect-square rounded-3xl" />
         <div className="space-y-4">
           <Skeleton className="h-5 w-32" />
@@ -69,13 +69,16 @@ export function ProductDetail({ slug }: { slug: string }) {
           <Skeleton className="h-5 w-40" />
           <Skeleton className="h-10 w-36" />
           <Skeleton className="h-32 w-full" />
-          <Skeleton className="h-12 w-full" />
         </div>
+        <Skeleton className="h-96 w-full rounded-3xl" />
       </div>
     );
   }
 
   const outOfStock = product.stock === 0;
+  const freeShipping = !outOfStock && finalPrice(product) >= FREE_SHIPPING_THRESHOLD;
+  const deliveryLabel = formatDeliveryRange(product);
+  const installmentOptions = [1, 2, 3, 5, 10];
 
   function handleAddToCart() {
     if (!product || outOfStock) return;
@@ -123,8 +126,8 @@ export function ProductDetail({ slug }: { slug: string }) {
     <div className="container space-y-16 pb-24 pt-10 lg:pb-10">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       {/* Breadcrumb */}
-      <nav aria-label="Trilha de navegação" className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <Link href="/" className="transition-colors hover:text-foreground">Início</Link>
+      <nav aria-label="Trilha de navegação" className="flex items-center gap-1.5 text-[0.86rem] text-muted-foreground">
+        <Link href="/" className="font-medium text-brand-600 transition-colors hover:text-brand-500 dark:text-brand-400">Início</Link>
         <ChevronRight className="h-3 w-3" aria-hidden />
         <Link href="/products" className="transition-colors hover:text-foreground">Produtos</Link>
         {product.category && (
@@ -142,28 +145,64 @@ export function ProductDetail({ slug }: { slug: string }) {
         <span aria-current="page" className="truncate text-foreground">{product.title}</span>
       </nav>
 
-      <div className="grid gap-12 lg:grid-cols-2">
+      {/* Grade da prévia v2: galeria / informações / caixa de compra. */}
+      <div className="grid gap-6 lg:grid-cols-[1fr_1.1fr_0.85fr]">
         <ProductGallery images={product.images} title={product.title} />
 
-        <div className="space-y-6">
+        {/* Coluna de informações */}
+        <div className="space-y-5 rounded-[14px] border border-border bg-card p-5 shadow-sm">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
-              {product.discount > 0 && <Badge variant="gradient">-{product.discount}% OFF</Badge>}
+              {product.discount > 0 && (
+                <span className="rounded-[7px] bg-[#e02b2b] px-2 py-1 text-[0.78rem] font-extrabold text-white">
+                  −{product.discount}% OFF
+                </span>
+              )}
               {product.isFeatured && <Badge variant="warning">Destaque</Badge>}
               {product.sold > 20 && <Badge variant="brand">🔥 Mais vendido</Badge>}
             </div>
-            <h1 className="font-display text-3xl font-bold leading-tight tracking-tight">
+            <h1 className="font-display text-2xl font-extrabold leading-tight tracking-tight">
               {product.title}
             </h1>
             <RatingStars rating={product.rating} count={product.reviewCount} />
-            <SocialProof productId={product.id} />
           </div>
 
           <Price product={product} size="lg" />
 
-          <p className="leading-relaxed text-muted-foreground">{product.description}</p>
+          {/* Tabela de parcelamento — valores reais, sem juros. */}
+          <div className="space-y-1.5 rounded-[10px] bg-muted p-3">
+            {installmentOptions.map((parts) => (
+              <p key={parts} className="flex items-baseline justify-between text-sm">
+                <span className="text-muted-foreground">
+                  {parts}x de {formatPrice(Math.round(finalPrice(product) / parts))}
+                </span>
+                <span className="font-medium">sem juros</span>
+              </p>
+            ))}
+          </div>
 
-          {/* Real-time (simulated) stock indicator */}
+          {product.brand && (
+            <p className="text-sm text-muted-foreground">
+              Marca: <span className="font-semibold text-foreground">{product.brand}</span>
+            </p>
+          )}
+        </div>
+
+        {/* Caixa de compra */}
+        <div className="space-y-4 rounded-[14px] border border-border bg-card p-5 shadow-sm lg:sticky lg:top-28 lg:self-start">
+          {deliveryLabel && (
+            <p className="text-sm leading-relaxed">
+              <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                {deliveryLabel}
+              </span>
+              {freeShipping && (
+                <span className="text-muted-foreground"> · Frete grátis</span>
+              )}
+            </p>
+          )}
+
+          <ShippingEstimator subtotal={finalPrice(product) * quantity} />
+
           <p
             aria-live="polite"
             className={cn(
@@ -193,50 +232,57 @@ export function ProductDetail({ slug }: { slug: string }) {
           </p>
 
           {outOfStock ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="flex-1 min-w-56">
-                <StockAlertForm productId={product.id} />
-              </div>
-              <button
-                onClick={() => toggle(product.id)}
-                aria-label={wished ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
-                aria-pressed={wished}
-                className="flex h-12 w-12 items-center justify-center rounded-xl border border-border transition-all hover:scale-105 hover:bg-muted"
-              >
-                <Heart className={cn('h-5 w-5 transition-colors', wished && 'fill-red-500 text-red-500')} />
-              </button>
-              <ShareButton title={product.title} />
-            </div>
+            <StockAlertForm productId={product.id} />
           ) : (
-            <div className="flex flex-wrap items-center gap-3">
+            <>
               <QuantitySelector
                 value={quantity}
                 onChange={setQuantity}
                 max={Math.min(product.stock, 99)}
               />
-              <Button size="lg" onClick={handleAddToCart} className="min-w-44 flex-1">
+              <Button size="lg" onClick={handleBuyNow} className="w-full">
+                <Zap className="h-4 w-4" />
+                Comprar agora — sem cadastro
+              </Button>
+              <Button
+                size="lg"
+                variant="outline"
+                onClick={handleAddToCart}
+                className="w-full border-brand-500 text-brand-600 hover:bg-brand-500/10 dark:text-brand-400"
+              >
                 <ShoppingBag className="h-4 w-4" />
                 Adicionar ao carrinho
               </Button>
-              <Button size="lg" variant="outline" onClick={handleBuyNow} className="min-w-36 flex-1">
-                <Zap className="h-4 w-4" />
-                Comprar agora
-              </Button>
-              <button
-                onClick={() => toggle(product.id)}
-                aria-label={wished ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
-                aria-pressed={wished}
-                className="flex h-12 w-12 items-center justify-center rounded-xl border border-border transition-all hover:scale-105 hover:bg-muted"
-              >
-                <Heart className={cn('h-5 w-5 transition-colors', wished && 'fill-red-500 text-red-500')} />
-              </button>
-              <ShareButton title={product.title} />
-            </div>
+            </>
           )}
 
-          <ShippingEstimator subtotal={finalPrice(product) * quantity} />
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => toggle(product.id)}
+              aria-label={wished ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
+              aria-pressed={wished}
+              className="flex h-12 w-12 items-center justify-center rounded-xl border border-border transition-all hover:scale-105 hover:bg-muted"
+            >
+              <Heart className={cn('h-5 w-5 transition-colors', wished && 'fill-red-500 text-red-500')} />
+            </button>
+            <ShareButton title={product.title} />
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <ShieldCheck className="h-4 w-4 text-brand-500" aria-hidden />
+              Compra protegida
+            </p>
+          </div>
 
-          <ul className="grid gap-3 rounded-2xl border border-border bg-muted/40 p-5 sm:grid-cols-3">
+          <div className="flex items-center gap-3 border-t border-border pt-4">
+            <span className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-[10px] bg-[#141310] text-xl font-black text-brand-400">
+              B
+            </span>
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold">BarucShopping</p>
+              <p className="text-xs text-muted-foreground">Loja oficial</p>
+            </div>
+          </div>
+
+          <ul className="grid gap-2.5 border-t border-border pt-4">
             {guarantees.map(({ icon: Icon, label }) => (
               <li key={label} className="flex items-center gap-2.5 text-xs font-medium text-muted-foreground">
                 <Icon className="h-4 w-4 shrink-0 text-brand-500" aria-hidden />
@@ -246,6 +292,14 @@ export function ProductDetail({ slug }: { slug: string }) {
           </ul>
         </div>
       </div>
+
+      {/* Sobre este produto */}
+      {product.description && (
+        <section className="rounded-[14px] border border-border bg-card p-5 shadow-sm">
+          <h2 className="text-lg font-extrabold">Sobre este produto</h2>
+          <p className="mt-2 leading-relaxed text-muted-foreground">{product.description}</p>
+        </section>
+      )}
 
       <div className="grid gap-6 lg:grid-cols-2">
         <Suspense fallback={<Skeleton className="h-72 w-full rounded-2xl" />}>
