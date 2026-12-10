@@ -45,7 +45,7 @@ export function Drawer({ open, onClose, title, side = 'right', children, classNa
             exit={{ x: side === 'right' ? '100%' : '-100%' }}
             transition={{ type: 'spring', duration: 0.4, bounce: 0 }}
             className={cn(
-              'absolute top-0 flex h-full w-full max-w-md flex-col border-border bg-background shadow-lift',
+              'absolute top-0 flex h-full w-full max-w-md flex-col border-border bg-background text-foreground shadow-lift',
               side === 'right' ? 'right-0 border-l' : 'left-0 border-r',
               className
             )}

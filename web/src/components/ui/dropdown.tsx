@@ -69,7 +69,7 @@ export function DropdownItem({
     <button
       role="menuitem"
       className={cn(
-        'flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm transition-colors hover:bg-muted',
+        'flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-sm text-foreground transition-colors hover:bg-muted',
         className
       )}
       {...props}

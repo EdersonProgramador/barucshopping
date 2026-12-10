@@ -76,8 +76,11 @@
 @layer utilities {
   .glass {
     /* Painel opaco: a versão translúcida (bg-background/70) deixava o
-       conteúdo da página aparecer atrás dos menus e o texto ilegível. */
-    @apply border border-border/60 bg-card backdrop-blur-xl;
+       conteúdo da página aparecer atrás dos menus e o texto ilegível.
+       text-foreground: os painéis vivem dentro do cabeçalho preto, que
+       define text-[#f5f1e6]; sem resetar a cor, o texto claro herdado
+       some no fundo claro do painel (ex.: itens do menu de perfil). */
+    @apply border border-border/60 bg-card text-foreground backdrop-blur-xl;
   }
 
   /* Metallic gold wordmark / emphasis */
