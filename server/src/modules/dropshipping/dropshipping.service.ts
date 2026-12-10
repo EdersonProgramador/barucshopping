@@ -4,6 +4,7 @@ import { ApiError } from '../../utils/api-error';
 import { slugify } from '../../utils/slugify';
 import { aliexpressClient, type AliExpressProduct } from './aliexpress.client';
 import { dropifyClient, type DropifyProduct } from './dropify.client';
+import { cjClient, type CJProduct } from './cj.client';
 import { scoreSupplier } from './supplier.score';
 
 export interface ImportProductInput {
@@ -26,6 +27,16 @@ export interface ImportDropifyProductInput {
   publish?: boolean;
 }
 
+export interface ImportCJProductInput {
+  cjProductId: string;
+  categoryId: string;
+  /** Markup over supplier cost, percent. Default 100 = sell at 2x cost. */
+  markupPercent?: number;
+  titleOverride?: string;
+  /** If true, the imported product is published immediately. Default false: admin reviews first. */
+  publish?: boolean;
+}
+
 function toSellingPrice(costCents: number, markupPercent: number): number {
   return Math.max(1, Math.round(costCents * (1 + markupPercent / 100)));
 }
@@ -40,6 +51,7 @@ interface FulfillItem {
     costPrice: number | null;
     aliexpressProductId: string | null;
     dropifyProductId: string | null;
+    cjProductId: string | null;
     dropshipEnabled: boolean;
   } | null;
 }
@@ -50,6 +62,10 @@ function isDropshipItem(item: FulfillItem): boolean {
 
 function isDropifyItem(item: FulfillItem): boolean {
   return Boolean(item.product?.dropshipEnabled && item.product.dropifyProductId);
+}
+
+function isCJItem(item: FulfillItem): boolean {
+  return Boolean(item.product?.dropshipEnabled && item.product.cjProductId);
 }
 
 export const dropshippingService = {
@@ -538,6 +554,337 @@ export const dropshippingService = {
     });
   },
 
+  // -------------------------------------------------------------------------
+  // CJ Dropshipping (Open API 2.0) — 2ª fonte internacional, mesma
+  // interface dos outros fornecedores. Documentação PÚBLICA e confirmada
+  // (ver cj.client.ts): auth por API Key, produtos em USD (convertidos
+  // para BRL pela taxa CJ_USD_BRL_RATE), frete cotado para o Brasil e
+  // pedidos com payType=3 (cria sem cobrar o saldo — o pagamento é
+  // feito depois, dentro do painel da CJ). Sem CJ_API_KEY, nenhuma
+  // chamada sai (trava em cj.client). Nenhuma conta foi criada.
+  // -------------------------------------------------------------------------
+
+  /**
+   * Imports ONE CJ product as a local Product linked to its CJ supplier.
+   * Created INACTIVE by default so an admin reviews title, images,
+   * price and margin before it appears in the storefront.
+   *
+   * Differences vs AliExpress:
+   * - Prices are in USD: the CJ client converts them to BRL cents with
+   *   CJ_USD_BRL_RATE. The applied rate is returned so the admin can
+   *   sanity-check the cost before publishing.
+   * - No store age / positive-feedback data: the supplier score runs
+   *   with what CJ reports (orders under the product, shipping origin,
+   *   delivery estimate from the fastest Brazil freight line, tracking).
+   *   Unknown store age does NOT trigger the young-store reject (see
+   *   supplier.score.ts) — it only loses the age points.
+   * - Freight is quoted at import (cheapest/fastest Brazil line) and
+   *   returned in the response, but the selling price covers cost +
+   *   markup only — include a margin for freight or charge freight at
+   *   checkout (same rule as Dropify).
+   * - `supplierSku` holds the CJ variant id (vid) of the first variant;
+   *   the order is fulfilled by vid.
+   */
+  async importCJProduct(input: ImportCJProductInput) {
+    const markup = input.markupPercent ?? 100;
+    if (markup < 0 || markup > 1000) throw ApiError.badRequest('markupPercent deve estar entre 0 e 1000');
+
+    const category = await prisma.category.findUnique({ where: { id: input.categoryId } });
+    if (!category) throw ApiError.notFound('Categoria não encontrada');
+
+    const existing = await prisma.product.findFirst({
+      where: { cjProductId: input.cjProductId },
+    });
+    if (existing) throw ApiError.conflict(`Produto ${input.cjProductId} já importado (id local ${existing.id})`);
+
+    const cjProduct: CJProduct = await cjClient.getProduct(input.cjProductId);
+    if (cjProduct.skus.length === 0) {
+      throw ApiError.badRequest('Produto da CJ sem variações (SKU) — não é possível importar');
+    }
+
+    // Origem (país do armazém com estoque) + estoque por variação.
+    const inventory = await cjClient.getInventoryByPid(input.cjProductId);
+    const originCountries = inventory.originCountries.length > 0 ? inventory.originCountries : ['CN'];
+    const fromCountry = originCountries.includes('BR') ? 'BR' : originCountries[0];
+    const stock =
+      inventory.totalStock > 0
+        ? inventory.totalStock
+        : cjProduct.skus.reduce((sum, s) => sum + s.stock, 0);
+
+    // Frete para o Brasil (linha brasileira preferida, senão a mais rápida).
+    const freightOptions = await cjClient.getFreightOptions({
+      lines: [{ vid: cjProduct.skus[0].vid, quantity: 1 }],
+      fromCountryCode: fromCountry,
+    });
+    const bestFreight = cjClient.pickBestFreightOption(freightOptions);
+
+    const score = scoreSupplier({
+      positiveFeedbackRate: undefined,
+      storeAgeYears: undefined,
+      ordersCount: cjProduct.ordersCount,
+      shipsFrom: fromCountry,
+      isChoice: false,
+      deliveryDaysMax: bestFreight?.deliveryDaysMax,
+      trackingAvailable: freightOptions.length > 0,
+    });
+    if (score.rejected) {
+      throw ApiError.badRequest(
+        `Fornecedor reprovado na avaliação (score 0): ${score.reasons.join('; ')}. Escolha outro produto para importar.`,
+      );
+    }
+
+    const sellingPrice = toSellingPrice(cjProduct.priceCents, markup);
+    const slugBase = slugify(input.titleOverride ?? cjProduct.title).slice(0, 100) || 'produto';
+    const slug = `${slugBase}-cj-${cjProduct.productId}`.slice(0, 140);
+    const supplierKey = cjProduct.supplierId ?? 'cj';
+
+    const product = await prisma.$transaction(async (tx) => {
+      const supplier = await tx.supplier.upsert({
+        where: { cjSupplierId: supplierKey },
+        update: {
+          name: cjProduct.supplierName ?? 'CJ Dropshipping',
+          shipsFrom: fromCountry,
+          score: score.score,
+        },
+        create: {
+          name: cjProduct.supplierName ?? 'CJ Dropshipping',
+          cjSupplierId: supplierKey,
+          shipsFrom: fromCountry,
+          score: score.score,
+        },
+      });
+
+      return tx.product.create({
+        data: {
+          title: input.titleOverride ?? cjProduct.title,
+          slug,
+          description: cjProduct.description ?? cjProduct.title,
+          price: sellingPrice,
+          discount: 0,
+          images: cjProduct.images.slice(0, 8),
+          categoryId: input.categoryId,
+          stock,
+          tags: ['dropshipping', 'cj'],
+          isFeatured: false,
+          isActive: input.publish === true,
+          supplierId: supplier.id,
+          supplierSku: cjProduct.skus[0].vid,
+          costPrice: cjProduct.priceCents,
+          cjProductId: cjProduct.productId,
+          dropshipEnabled: true,
+          deliveryDaysMin: bestFreight?.deliveryDaysMin ?? null,
+          deliveryDaysMax: bestFreight?.deliveryDaysMax ?? null,
+        },
+        include: { supplier: true },
+      });
+    });
+
+    return {
+      product,
+      supplierScore: score,
+      costCents: cjProduct.priceCents,
+      costUsd: cjProduct.priceUsd,
+      usdBrlRate: env.CJ_USD_BRL_RATE,
+      sellingPriceCents: sellingPrice,
+      marginCents: sellingPrice - cjProduct.priceCents,
+      freight: bestFreight
+        ? {
+            serviceName: bestFreight.serviceName,
+            deliveryDaysMin: bestFreight.deliveryDaysMin,
+            deliveryDaysMax: bestFreight.deliveryDaysMax,
+            freightCents: bestFreight.freightCents,
+            freightUsd: bestFreight.freightUsd,
+          }
+        : null,
+      warning:
+        score.score < 70
+          ? `Score do fornecedor ${score.score} (abaixo do recomendado 70): ${score.reasons.join('; ')}`
+          : bestFreight == null
+            ? 'Nenhuma opção de frete da CJ para o Brasil neste produto — revise o prazo antes de publicar.'
+            : `Frete CJ não incluído no custo (a opção mais rápida para o Brasil custa ${bestFreight.freightUsd.toFixed(2)} USD). Inclua uma margem para o frete ou cobre o frete no checkout.`,
+    };
+  },
+
+  /** Re-reads CJ stock/price for one imported product and updates it locally. */
+  async syncCJStock(productId: string) {
+    const product = await prisma.product.findUnique({ where: { id: productId } });
+    if (!product) throw ApiError.notFound('Produto não encontrado');
+    if (!product.cjProductId) {
+      throw ApiError.badRequest('Produto não é de dropshipping CJ (sem cjProductId)');
+    }
+    const [cjProduct, inventory] = await Promise.all([
+      cjClient.getProduct(product.cjProductId),
+      cjClient.getInventoryByPid(product.cjProductId),
+    ]);
+    const stock =
+      inventory.totalStock > 0
+        ? inventory.totalStock
+        : cjProduct.skus.reduce((sum, s) => sum + s.stock, 0);
+    const updated = await prisma.product.update({
+      where: { id: productId },
+      data: {
+        stock,
+        costPrice: cjProduct.priceCents,
+        // Keep the selling price as-is: repricing is a deliberate admin decision.
+      },
+    });
+    return { product: updated, supplierStock: stock, supplierCostCents: cjProduct.priceCents };
+  },
+
+  /**
+   * MANUAL fulfillment only, via CJ. Creates ONE CJ order per warehouse
+   * origin country for a PAID local order whose items are all CJ
+   * dropshipping products, and records the DropshipOrder rows with the
+   * CJ order id + tracking (when returned).
+   *
+   * NOT called automatically from checkout. An admin triggers it after
+   * confirming the payment is real.
+   *
+   * The CJ order is created with payType=3 ("create order only"): it
+   * does NOT charge the CJ wallet balance. The order must be paid
+   * inside the CJ account before the supplier ships — unpaid orders
+   * expire. The freight line used is the best Brazil option quoted
+   * for the group (Brazil lines preferred, then fastest).
+   */
+  async fulfillCJOrder(orderId: string) {
+    const order = await prisma.order.findUnique({
+      where: { id: orderId },
+      include: {
+        user: { select: { name: true, email: true } },
+        items: { include: { product: { include: { supplier: true } } } },
+        dropshipOrders: true,
+      },
+    });
+    if (!order) throw ApiError.notFound('Pedido não encontrado');
+    if (order.status !== 'PAID') {
+      throw ApiError.badRequest(`Pedido ${order.code} está ${order.status} — só pedidos PAID podem ser enviados ao fornecedor`);
+    }
+    if (order.dropshipOrders.length > 0) {
+      throw ApiError.conflict(`Pedido ${order.code} já foi enviado ao fornecedor`);
+    }
+
+    const address = order.shippingAddress as Record<string, unknown>;
+    const phone = typeof address.phone === 'string' ? address.phone : '';
+    if (!phone) {
+      throw ApiError.badRequest(
+        'Telefone do destinatário não cadastrado no endereço de entrega — a CJ exige telefone para criar o pedido. Cadastre o telefone no endereço antes de enviar ao fornecedor.',
+      );
+    }
+
+    const recipientName = order.user?.name ?? order.guestName ?? '';
+    if (!recipientName) {
+      throw ApiError.badRequest(
+        'Nome do destinatário não encontrado no pedido — não é possível enviar ao fornecedor.',
+      );
+    }
+
+    const items = order.items as FulfillItem[];
+    const cjItems = items.filter(isCJItem);
+    if (cjItems.length === 0) {
+      throw ApiError.badRequest('Pedido não tem itens de dropshipping CJ');
+    }
+    if (cjItems.length !== order.items.length) {
+      throw ApiError.badRequest(
+        'Pedido misto (itens CJ + outros itens) — separe os pedidos antes de enviar ao fornecedor',
+      );
+    }
+
+    // Origem de cada item (país do armazém com estoque): um pedido CJ
+    // por país de origem, como o AliExpress faz um pedido por fornecedor.
+    const byOrigin = new Map<string, FulfillItem[]>();
+    for (const item of cjItems) {
+      const inventory = await cjClient.getInventoryByPid(item.product!.cjProductId as string);
+      const origin =
+        inventory.originCountries.length > 0 ? inventory.originCountries[0] : 'CN';
+      const list = byOrigin.get(origin) ?? [];
+      list.push(item);
+      byOrigin.set(origin, list);
+    }
+
+    const created = [];
+    for (const [origin, groupItems] of byOrigin) {
+      const freightOptions = await cjClient.getFreightOptions({
+        lines: groupItems.map((i) => ({
+          vid: i.product!.supplierSku ?? '',
+          quantity: i.quantity,
+        })),
+        fromCountryCode: origin,
+        zip: String(address.zipCode ?? ''),
+      });
+      const bestFreight = cjClient.pickBestFreightOption(freightOptions);
+      if (!bestFreight) {
+        throw ApiError.badRequest(
+          `Sem opção de frete da CJ para o Brasil (origem ${origin}) — não foi possível criar o pedido no fornecedor.`,
+        );
+      }
+
+      const supplierId = groupItems[0].product!.supplierId ?? 'unknown';
+      const result = await cjClient.createOrder({
+        outOrderId: `${order.code}-cj-${origin.toLowerCase()}`,
+        lines: groupItems.map((i) => ({
+          vid: i.product!.supplierSku ?? '',
+          quantity: i.quantity,
+        })),
+        shipTo: {
+          name: recipientName,
+          country: 'BR',
+          state: String(address.state ?? ''),
+          city: String(address.city ?? ''),
+          address: `${String(address.street ?? '')}, ${String(address.number ?? '')}${address.complement ? ` - ${address.complement}` : ''} - ${String(address.district ?? '')}`,
+          zip: String(address.zipCode ?? ''),
+          phone,
+          ...(order.user?.email ? { email: order.user.email } : {}),
+        },
+        logisticName: bestFreight.serviceName,
+        fromCountryCode: origin,
+      });
+
+      const totalCost = groupItems.reduce(
+        (sum: number, i: FulfillItem) => sum + (i.product!.costPrice ?? i.price) * i.quantity,
+        0,
+      );
+      const row = await prisma.dropshipOrder.create({
+        data: {
+          orderId: order.id,
+          supplierId,
+          source: 'cj',
+          aliexpressOrderId: null,
+          cjOrderId: result.cjOrderId,
+          status: result.status,
+          trackingNumber: result.trackingNumber ?? null,
+          carrier: result.carrier ?? null,
+          costCents: totalCost,
+        },
+      });
+      created.push(row);
+    }
+
+    const updatedOrder = await prisma.order.update({
+      where: { id: order.id },
+      data: { status: 'PROCESSING' },
+      include: { dropshipOrders: true },
+    });
+    return { order: updatedOrder, dropshipOrders: created };
+  },
+
+  /** Refreshes tracking/status of a CJ DropshipOrder. */
+  async syncCJTracking(dropshipOrderId: string) {
+    const row = await prisma.dropshipOrder.findUnique({ where: { id: dropshipOrderId } });
+    if (!row) throw ApiError.notFound('Pedido de dropshipping não encontrado');
+    if (!row.cjOrderId) {
+      throw ApiError.badRequest('Pedido de dropshipping sem cjOrderId — não é um pedido CJ (use o rastreio AliExpress ou Dropify)');
+    }
+    const result = await cjClient.getOrder(row.cjOrderId);
+    return prisma.dropshipOrder.update({
+      where: { id: row.id },
+      data: {
+        status: result.status,
+        trackingNumber: result.trackingNumber ?? row.trackingNumber,
+        carrier: result.carrier ?? row.carrier,
+      },
+    });
+  },
+
   /**
    * Fornecedores de dropshipping (linhas da tabela Supplier).
    * O cadastro manual do Dropi precisa de uma linha de fornecedor para
@@ -558,13 +905,16 @@ export const dropshippingService = {
 
   /** Health/overview for the admin panel. Never returns credentials. */
   async getStatus() {
-    const [suppliers, dropshipProducts, dropshipOrders, dropifyProducts, dropifyOrders] = await Promise.all([
-      prisma.supplier.count(),
-      prisma.product.count({ where: { dropshipEnabled: true } }),
-      prisma.dropshipOrder.count(),
-      prisma.product.count({ where: { dropshipEnabled: true, dropifyProductId: { not: null } } }),
-      prisma.dropshipOrder.count({ where: { source: 'dropify' } }),
-    ]);
+    const [suppliers, dropshipProducts, dropshipOrders, dropifyProducts, dropifyOrders, cjProducts, cjOrders] =
+      await Promise.all([
+        prisma.supplier.count(),
+        prisma.product.count({ where: { dropshipEnabled: true } }),
+        prisma.dropshipOrder.count(),
+        prisma.product.count({ where: { dropshipEnabled: true, dropifyProductId: { not: null } } }),
+        prisma.dropshipOrder.count({ where: { source: 'dropify' } }),
+        prisma.product.count({ where: { dropshipEnabled: true, cjProductId: { not: null } } }),
+        prisma.dropshipOrder.count({ where: { source: 'cj' } }),
+      ]);
     return {
       configured: aliexpressClient.isConfigured(),
       enabled: env.ALIEXPRESS_DS_ENABLED,
@@ -574,6 +924,12 @@ export const dropshippingService = {
         enabled: env.DROPIFY_ENABLED,
         counts: { products: dropifyProducts, orders: dropifyOrders },
       },
+      cj: {
+        configured: cjClient.isConfigured(),
+        enabled: env.CJ_DS_ENABLED,
+        usdBrlRate: env.CJ_USD_BRL_RATE,
+        counts: { products: cjProducts, orders: cjOrders },
+      },
     };
   },
 
@@ -581,8 +937,9 @@ export const dropshippingService = {
    * IRREVERSÍVEL — apaga TODOS os produtos fictícios do banco.
    *
    * "Fictício" = produto que NÃO veio do dropshipping: dropshipEnabled=false
-   * E aliexpressProductId IS NULL E dropifyProductId IS NULL. Produtos
-   * importados do AliExpress ou da Dropify nunca são tocados por esta operação.
+   * E aliexpressProductId IS NULL E dropifyProductId IS NULL E cjProductId
+   * IS NULL. Produtos importados do AliExpress, da Dropify ou da CJ nunca
+   * são tocados por esta operação.
    *
    * Dependentes (reviews, itens de carrinho/wishlist e alertas de estoque)
    * são apagados antes, na ordem certa; itens de pedidos históricos são
@@ -593,7 +950,7 @@ export const dropshippingService = {
    */
   async clearDemoProducts() {
     const demoProducts = await prisma.product.findMany({
-      where: { dropshipEnabled: false, aliexpressProductId: null, dropifyProductId: null },
+      where: { dropshipEnabled: false, aliexpressProductId: null, dropifyProductId: null, cjProductId: null },
       select: { id: true },
     });
     const ids = demoProducts.map((p: { id: string }) => p.id);
@@ -640,6 +997,7 @@ export const dropshippingService = {
         createdAt: true,
         aliexpressProductId: true,
         dropifyProductId: true,
+        cjProductId: true,
         supplier: { select: { name: true, score: true } },
       },
       orderBy: { createdAt: 'desc' },

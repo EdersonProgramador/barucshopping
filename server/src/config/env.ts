@@ -25,6 +25,14 @@ const envSchema = z.object({
   DROPIFY_API_BASE_URL: z.string().optional(),
   DROPIFY_API_TOKEN: z.string().optional(),
   DROPIFY_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  // CJ Dropshipping — Open API 2.0 (optional — integration stays disabled
+  // without the key). CJ_API_KEY comes from the CJ panel (Apps → API app →
+  // Personal Center → API tab → Add API). Prices at CJ are in USD: the
+  // client converts them to BRL cents with CJ_USD_BRL_RATE — confirm the
+  // rate before importing (see cj.client.ts and CJ_ACTIVATION.md).
+  CJ_API_KEY: z.string().optional(),
+  CJ_DS_ENABLED: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+  CJ_USD_BRL_RATE: z.coerce.number().positive().default(5.5),
   // Payments — Mercado Pago Checkout Transparente (optional).
   // PAYMENTS_MODE=fake (default) keeps the simulated payment; set
   // PAYMENTS_MODE=mercadopago + MERCADOPAGO_ACCESS_TOKEN to charge for real.

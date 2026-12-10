@@ -192,6 +192,51 @@ documentação ser confirmada no painel.
    título/imagens/preço/margem (lembrando do frete), publicar, fazer um
    pedido de teste e acompanhar o rastreio.
 
+## CJ Dropshipping — 2ª fonte internacional (integração pronta, 10/12/2026)
+
+Segunda fonte de produtos, com estoque internacional e API REST
+direta documentada publicamente (Open API 2.0). **Nada da CJ está
+ativo**: `CJ_DS_ENABLED` é `false` por padrão, nenhuma conta foi
+criada e nenhuma chamada real saiu — sem `CJ_API_KEY`, o cliente
+recusa tudo com 503.
+
+- `cj.client.ts` — cliente tipado seguindo o padrão do
+  `aliexpress.client.ts`: auth por API Key (access token em cache
+  na memória, renovado antes de expirar; reautentica 1x em erro de
+  token 1600001/1600002), `searchProducts` (listV2), `getProduct`,
+  `getVariants`, `getStockByVid`, `getInventoryByPid`,
+  `getFreightOptions` (frete para o Brasil, linhas brasileiras
+  preferidas), `createOrder` (createOrderV2, payType=3 — cria sem
+  cobrar o saldo), `listOrders`, `getOrder`, `getTracking`.
+  Throttle interno de 1,1s entre chamadas (conta gratuita: 1 req/s).
+  Preços em USD convertidos para centavos de BRL pela taxa
+  `CJ_USD_BRL_RATE` (padrão 5,50 — conferir antes de importar).
+- `dropshipping.service.ts` — `importCJProduct` (produto nasce
+  inativo para revisão; score do fornecedor como no AliExpress, com
+  os dados que a CJ informa; frete cotado na importação e devolvido
+  na resposta, mas fora do custo — mesma regra da Dropify),
+  `syncCJStock`, `fulfillCJOrder` (manual, só pedidos PAID, só itens
+  CJ; um pedido CJ por país de origem; payType=3, pagar no painel
+  da CJ) e `syncCJTracking`; `getStatus()` inclui o bloco `cj`.
+- `dropshipping.routes.ts` — rotas admin `/cj/search`,
+  `/cj/freight`, `/cj/import`, `/cj/sync/:productId`,
+  `/cj/fulfill/:orderId`, `/cj/tracking/:dropshipOrderId/sync`,
+  `/cj/orders`.
+- Prisma — `Product.cjProductId` (o `supplierSku` guarda o vid da
+  variação), `Supplier.cjSupplierId`, `DropshipOrder.source='cj'` e
+  `DropshipOrder.cjOrderId`. Migration em
+  `server/prisma/migrations/20261210050000_dropshipping_cj/`
+  (gerada manualmente — **não** aplicada em banco nenhum).
+- Ativação: ver `CJ_ACTIVATION.md` (conta, API Key, variáveis na
+  Vercel, migration, teste com 1 produto inativo, primeiro pedido).
+- `supplier.score.ts`: idade de loja **desconhecida** não conta
+  como "loja nova" no rejeite automático (a CJ não informa idade
+  da loja) — só perde os pontos de idade.
+- `dropi-fulfillment.service.ts`: itens CJ não caem na fila Dropi
+  (a detecção de item Dropi agora exclui também `cjProductId`).
+- `clearDemoProducts` nunca toca produto CJ (`cjProductId IS NULL`
+  no filtro).
+
 ## Produtos fictícios — removidos (08/12/2026)
 
 - `server/prisma/seed.ts` não cria mais nenhum produto, categoria, cliente,
@@ -306,3 +351,8 @@ documentação ser confirmada no painel.
   (R$ 249/mês) + CNPJ/IE + carteira pré-paga ainda pendentes — ver seção
   Dropify acima. O código está pronto, mas travado por
   `assertEndpointsConfirmed()` até a confirmação no painel.
+- **CJ não ativada**: código pronto e documentação pública confirmada,
+  mas nenhuma conta criada e nenhuma API Key configurada
+  (`CJ_DS_ENABLED=false` por padrão). Ativação em `CJ_ACTIVATION.md`:
+  conta + API Key + variáveis na Vercel + migration + teste com 1
+  produto inativo. Nenhuma chamada real sai sem a chave.
