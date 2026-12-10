@@ -108,3 +108,34 @@ userRoutes.get('/:id', requireAdmin, async (req, res, next) => {
     next(err);
   }
 });
+
+const updateUserSchema = z.object({
+  name: z.string().min(2).max(80).optional(),
+  email: z.string().trim().toLowerCase().email('E-mail inválido').optional(),
+});
+
+/** Admin atualiza nome/e-mail de um usuário (ex.: trocar o e-mail do admin). */
+userRoutes.patch(
+  '/:id',
+  requireAdmin,
+  validate({ body: updateUserSchema }),
+  async (req, res, next) => {
+    try {
+      const { id } = req.params;
+      const { name, email } = req.body as z.infer<typeof updateUserSchema>;
+      const existing = await prisma.user.findUnique({ where: { id } });
+      if (!existing) throw ApiError.notFound('Usuário não encontrado');
+      if (email && email !== existing.email) {
+        const taken = await prisma.user.findUnique({ where: { email } });
+        if (taken) throw ApiError.badRequest('Este e-mail já está em uso');
+      }
+      const user = await prisma.user.update({
+        where: { id },
+        data: { ...(name ? { name } : {}), ...(email ? { email } : {}) },
+      });
+      res.json(sanitizeUser(user));
+    } catch (err) {
+      next(err);
+    }
+  }
+);
