@@ -4,7 +4,7 @@ import { ApiError } from '../../utils/api-error';
 import { slugify } from '../../utils/slugify';
 import { aliexpressClient, type AliExpressProduct } from './aliexpress.client';
 import { dropifyClient, type DropifyProduct } from './dropify.client';
-import { cjClient, type CJProduct } from './cj.client';
+import { cjClient, type CJFreightOption, type CJProduct } from './cj.client';
 import { scoreSupplier } from './supplier.score';
 
 export interface ImportProductInput {
@@ -612,10 +612,29 @@ export const dropshippingService = {
         : cjProduct.skus.reduce((sum, s) => sum + s.stock, 0);
 
     // Frete para o Brasil (linha brasileira preferida, senão a mais rápida).
-    const freightOptions = await cjClient.getFreightOptions({
-      lines: [{ vid: cjProduct.skus[0].vid, quantity: 1 }],
-      fromCountryCode: fromCountry,
-    });
+    // A CJ nem sempre cota frete para a 1ª variação: tenta o vid de cada
+    // variação (até 5) até uma devolver opções. O vid que cotou vai para
+    // supplierSku, pois é a variação pedida na CJ na hora de cumprir o pedido.
+    // Se nenhuma variação cotar, a importação continua com frete indefinido
+    // e aviso — não é bloqueio: sem cotação não dá para afirmar que o envio
+    // não tem rastreio, e o produto nasce inativo para revisão do admin.
+    let freightOptions: CJFreightOption[] = [];
+    let freightVid = cjProduct.skus[0].vid;
+    for (const sku of cjProduct.skus.slice(0, 5)) {
+      try {
+        const options = await cjClient.getFreightOptions({
+          lines: [{ vid: sku.vid, quantity: 1 }],
+          fromCountryCode: fromCountry,
+        });
+        if (options.length > 0) {
+          freightOptions = options;
+          freightVid = sku.vid;
+          break;
+        }
+      } catch {
+        // Cotação falhou para esta variação — tenta a próxima.
+      }
+    }
     const bestFreight = cjClient.pickBestFreightOption(freightOptions);
 
     const score = scoreSupplier({
@@ -625,7 +644,9 @@ export const dropshippingService = {
       shipsFrom: fromCountry,
       isChoice: false,
       deliveryDaysMax: bestFreight?.deliveryDaysMax,
-      trackingAvailable: freightOptions.length > 0,
+      // undefined (não false) quando não há cotação: perde pontos, não
+      // reprova — scoreSupplier só rejeita com trackingAvailable === false.
+      trackingAvailable: freightOptions.length > 0 ? true : undefined,
     });
     if (score.rejected) {
       throw ApiError.badRequest(
@@ -668,7 +689,7 @@ export const dropshippingService = {
           isFeatured: false,
           isActive: input.publish === true,
           supplierId: supplier.id,
-          supplierSku: cjProduct.skus[0].vid,
+          supplierSku: freightVid,
           costPrice: cjProduct.priceCents,
           cjProductId: cjProduct.productId,
           dropshipEnabled: true,
@@ -678,6 +699,22 @@ export const dropshippingService = {
         include: { supplier: true },
       });
     });
+
+    // Avisos combinados: o de frete ausente não pode sumir atrás do aviso
+    // de score baixo — os dois vão para a tela de resultado.
+    const warnings: string[] = [];
+    if (score.score < 70) {
+      warnings.push(
+        `Score do fornecedor ${score.score} (abaixo do recomendado 70): ${score.reasons.join('; ')}`,
+      );
+    }
+    if (bestFreight == null) {
+      warnings.push('Frete para o Brasil não cotado pela CJ — confirmar antes de publicar ou pedir.');
+    } else {
+      warnings.push(
+        `Frete CJ não incluído no custo (a opção mais rápida para o Brasil custa ${bestFreight.freightUsd.toFixed(2)} USD). Inclua uma margem para o frete ou cobre o frete no checkout.`,
+      );
+    }
 
     return {
       product,
@@ -696,12 +733,7 @@ export const dropshippingService = {
             freightUsd: bestFreight.freightUsd,
           }
         : null,
-      warning:
-        score.score < 70
-          ? `Score do fornecedor ${score.score} (abaixo do recomendado 70): ${score.reasons.join('; ')}`
-          : bestFreight == null
-            ? 'Nenhuma opção de frete da CJ para o Brasil neste produto — revise o prazo antes de publicar.'
-            : `Frete CJ não incluído no custo (a opção mais rápida para o Brasil custa ${bestFreight.freightUsd.toFixed(2)} USD). Inclua uma margem para o frete ou cobre o frete no checkout.`,
+      warning: warnings.join(' '),
     };
   },
 
