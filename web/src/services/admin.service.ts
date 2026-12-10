@@ -4,6 +4,7 @@ import type {
   CJFreightOption,
   CJImportResult,
   CJSearchResult,
+  CJSearchSort,
   Coupon,
   CustomerDetail,
   DashboardData,
@@ -94,10 +95,11 @@ export const adminService = {
   // ---- CJ Dropshipping (2ª fonte internacional). A busca não devolve o
   // código da variação (vid): o frete é cotado na importação (o retorno
   // traz a melhor opção) e, depois, pelo supplierSku do produto importado.
-  async cjSearch(keywords: string, page = 1) {
+  async cjSearch(keywords: string, page = 1, sort: CJSearchSort = 'relevance') {
     const { data } = await api.post<CJSearchResult>('/admin/dropshipping/cj/search', {
       keywords,
       page,
+      sort,
     });
     return data;
   },

@@ -117,7 +117,14 @@ export interface CJSearchProduct {
   stock: number;
   supplierName?: string;
   categoryName?: string;
+  /** Nº de pedidos do produto na CJ — só quando a busca pede "mais vendidos". */
+  ordersCount?: number;
+  /** Nº de vezes que o produto foi listado na CJ (proxy de popularidade). */
+  listedNum?: number;
 }
+
+/** Ordenação da busca na CJ: relevância da CJ ou mais vendidos (por nº de pedidos). */
+export type CJSearchSort = 'relevance' | 'best-sellers';
 
 export interface CJSearchResult {
   products: CJSearchProduct[];
@@ -429,12 +436,34 @@ export const cjClient = {
   /**
    * Busca produtos no catálogo CJ (Product List V2 — Elasticsearch).
    * Retorna produtos normalizados (preço em USD e em centavos BRL).
+   *
+   * Ordenação (docs oficiais, Product List V2):
+   * - "relevance": padrão da CJ (orderBy=0, best match). Sem custo extra.
+   * - "best-sellers": a CJ NÃO tem ordenação nativa por nº de pedidos. O
+   *   mais próximo é orderBy=1 (listing count = listedNum, nº de vezes que
+   *   o produto foi listado — proxy de popularidade, não de vendas). Por
+   *   isso, além de pedir a lista já ordenada por listedNum, esta função
+   *   busca o detalhe (/product/query, 10 pts cada) dos produtos da página
+   *   (no máximo 20) e ordena pelo ordersCount real (nº de pedidos do
+   *   SPU, campo orderCount do detalhe). Custo: listV2 (50 pts) + até
+   *   20 × 10 pts = até 250 pts por busca, e ~1,1s por detalhe (throttle
+   *   de 1 req/s) — até ~22s. Se o detalhe de um produto falhar, ele fica
+   *   com pedidos desconhecidos e vai para o fim da lista, sem quebrar
+   *   a busca.
    */
-  async searchProducts(keywords: string, page = 1, size = 20): Promise<CJSearchResult> {
+  async searchProducts(
+    keywords: string,
+    page = 1,
+    size = 20,
+    sort: CJSearchSort = 'relevance',
+  ): Promise<CJSearchResult> {
     const query = new URLSearchParams({
       keyWord: keywords,
       page: String(Math.max(1, page)),
       size: String(Math.min(100, Math.max(1, size))),
+      // Sem ordenação por pedidos na CJ: usa o nº de listagens como base
+      // (grátis) e reordena pelo nº real de pedidos depois (ver abaixo).
+      ...(sort === 'best-sellers' ? { orderBy: '1', sort: 'desc' } : {}),
     });
     const data = await this.call<{
       pageNumber?: number;
@@ -446,6 +475,7 @@ export const cjClient = {
     const products: CJSearchProduct[] = (Array.isArray(list) ? list : []).map((raw) => {
       const p = raw as Record<string, unknown>;
       const priceUsd = Number(p.sellPrice ?? p.nowPrice ?? 0);
+      const listedNum = Number(p.listedNum ?? 0);
       return {
         productId: String(p.id ?? ''),
         title: String(p.nameEn ?? 'Produto sem título'),
@@ -460,8 +490,22 @@ export const cjClient = {
             : typeof p.oneCategoryName === 'string'
               ? p.oneCategoryName
               : undefined,
+        listedNum: listedNum > 0 ? listedNum : undefined,
       };
     });
+    if (sort === 'best-sellers') {
+      // Enriquecimento com o nº real de pedidos (no máximo 20 produtos).
+      for (const product of products.slice(0, 20)) {
+        try {
+          const detail = await this.getProduct(product.productId);
+          product.ordersCount = detail.ordersCount;
+        } catch {
+          // Detalhe indisponível: pedidos desconhecidos, vai para o fim.
+          product.ordersCount = undefined;
+        }
+      }
+      products.sort((a, b) => (b.ordersCount ?? -1) - (a.ordersCount ?? -1));
+    }
     return {
       products,
       total: Number(data.totalRecords ?? products.length),

@@ -20,10 +20,15 @@ import type {
   CJImportResult,
   CJSearchProduct,
   CJSearchResult,
+  CJSearchSort,
 } from '@/types';
 
 function formatUsd(value: number): string {
   return new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'USD' }).format(value);
+}
+
+function formatOrders(value: number): string {
+  return new Intl.NumberFormat('pt-BR').format(value);
 }
 
 function formatDays(min: number, max: number): string {
@@ -99,6 +104,9 @@ export default function AdminCJDropshippingPage() {
   const [keywords, setKeywords] = useState('resistance band set');
   const [result, setResult] = useState<CJSearchResult | null>(null);
   const [searched, setSearched] = useState(false);
+  // Ordenação da busca: relevância da CJ (padrão) ou mais vendidos
+  // (nº de pedidos na CJ, do maior para o menor).
+  const [sort, setSort] = useState<CJSearchSort>('relevance');
 
   // Último erro de busca, frete ou importação, exibido numa caixa persistente
   // na página (o toast some em 4s). Fica visível até ser dispensado ou até a
@@ -129,7 +137,8 @@ export default function AdminCJDropshippingPage() {
   });
 
   const search = useMutation({
-    mutationFn: (page: number) => adminService.cjSearch(keywords.trim(), page),
+    mutationFn: ({ page, sort }: { page: number; sort: CJSearchSort }) =>
+      adminService.cjSearch(keywords.trim(), page, sort),
     onSuccess: (data) => {
       setResult(data);
       setSearched(true);
@@ -164,12 +173,12 @@ export default function AdminCJDropshippingPage() {
     },
   });
 
-  function handleSearch(page: number) {
+  function handleSearch(page: number, sortOverride?: CJSearchSort) {
     if (!keywords.trim()) {
       toast.error('Digite uma palavra-chave para buscar na CJ');
       return;
     }
-    search.mutate(page);
+    search.mutate({ page, sort: sortOverride ?? sort });
   }
 
   /** Cota o frete de um resultado. Sem vid (produto ainda não importado), a busca da CJ não devolve o código da variação — o frete é cotado na importação. */
@@ -267,11 +276,32 @@ export default function AdminCJDropshippingPage() {
                 hint="Palavra-chave em inglês, como no painel da CJ."
               />
             </div>
+            <div className="w-52">
+              <Select
+                label="Ordenar por"
+                value={sort}
+                onChange={(e) => {
+                  const next = e.target.value as CJSearchSort;
+                  setSort(next);
+                  if (searched) handleSearch(1, next);
+                }}
+              >
+                <option value="relevance">Mais relevantes</option>
+                <option value="best-sellers">Mais vendidos</option>
+              </Select>
+            </div>
             <Button type="submit" isLoading={search.isPending}>
               <Search className="h-4 w-4" aria-hidden />
               Buscar
             </Button>
           </form>
+          {sort === 'best-sellers' && (
+            <p className="mt-2 text-xs text-muted-foreground">
+              “Mais vendidos” consulta o nº de pedidos de cada produto na CJ e ordena do
+              maior para o menor — a busca pode demorar alguns segundos. Produtos com
+              1.000+ pedidos são os que têm chance de passar no score mínimo 95.
+            </p>
+          )}
         </CardContent>
       </Card>
 
@@ -317,6 +347,12 @@ export default function AdminCJDropshippingPage() {
                         Custo: <span className="font-semibold text-foreground">{formatUsd(product.priceUsd)}</span>
                         {' '}· {formatPrice(product.priceCents)}
                         {' · '}Estoque: <span className="tabular-nums">{product.stock}</span>
+                        {product.ordersCount != null && (
+                          <>
+                            {' · '}Pedidos na CJ:{' '}
+                            <span className="tabular-nums">{formatOrders(product.ordersCount)}</span>
+                          </>
+                        )}
                       </p>
                       <p className="text-sm text-muted-foreground">
                         {product.supplierName ? `Fornecedor: ${product.supplierName}` : 'Fornecedor não informado'}

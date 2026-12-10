@@ -293,7 +293,14 @@ export interface CJSearchProduct {
   stock: number;
   supplierName?: string;
   categoryName?: string;
+  /** Nº de pedidos do produto na CJ — só quando a busca pede "mais vendidos". */
+  ordersCount?: number;
+  /** Nº de vezes que o produto foi listado na CJ (proxy de popularidade). */
+  listedNum?: number;
 }
+
+/** Ordenação da busca na CJ. */
+export type CJSearchSort = 'relevance' | 'best-sellers';
 
 export interface CJSearchResult {
   products: CJSearchProduct[];

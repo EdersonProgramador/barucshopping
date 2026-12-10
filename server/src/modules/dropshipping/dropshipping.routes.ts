@@ -237,11 +237,14 @@ dropshippingRoutes.post('/dropify/tracking/:dropshipOrderId/sync', async (req, r
 const cjSearchSchema = z.object({
   keywords: z.string().trim().min(1).max(200),
   page: z.number().int().min(1).max(1000).default(1),
+  sort: z.enum(['relevance', 'best-sellers']).default('relevance'),
 });
 
 dropshippingRoutes.post('/cj/search', validate({ body: cjSearchSchema }), async (req, res, next) => {
   try {
-    res.json(await cjClient.searchProducts(req.body.keywords, req.body.page));
+    res.json(
+      await cjClient.searchProducts(req.body.keywords, req.body.page, 20, req.body.sort),
+    );
   } catch (err) {
     next(err);
   }
