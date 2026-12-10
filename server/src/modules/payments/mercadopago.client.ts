@@ -105,6 +105,13 @@ export const mercadoPagoClient = {
       const expires = new Date(Date.now() + 24 * 60 * 60 * 1000);
       body.date_of_expiration = expires.toISOString();
     } else if (input.method === 'boleto') {
+      // Boleto registrado exige a identificação do pagador — sem CPF o
+      // Mercado Pago devolve 502 ("payer.identification.type/number
+      // required"). O serviço já exige o CPF antes de chegar aqui; esta
+      // trava é a última linha de defesa, com uma mensagem legível.
+      if (!input.payerCpf) {
+        throw new ApiError(400, 'CPF do pagador é obrigatório para gerar o boleto.');
+      }
       body.payment_method_id = 'bolbradesco';
       const expires = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
       body.date_of_expiration = expires.toISOString();

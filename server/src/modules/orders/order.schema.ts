@@ -27,7 +27,11 @@ export const checkoutPaymentSchema = z.object({
   // MercadoPago.js + the public key. Raw card data never reaches the server.
   cardToken: z.string().min(1).optional(),
   installments: z.number().int().min(1).max(12).default(1),
-  // Buyer CPF (digits only) — required by Mercado Pago for card payments.
+  // Buyer CPF (digits only). Required by Mercado Pago for boleto (o
+  // boleto registrado não é gerado sem payer.identification) and for
+  // card payments. Enforced in runCheckout (order.service.ts) when the
+  // mercadopago gateway is active — Pix never needs it, and the fake
+  // provider doesn't collect it. Validated as exactly 11 digits here.
   payerCpf: z
     .string()
     .regex(/^\d{11}$/, 'CPF inválido')

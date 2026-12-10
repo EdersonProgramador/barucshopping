@@ -318,6 +318,21 @@ async function runCheckout(buyer: CheckoutBuyer, address: CheckoutAddressSnapsho
     }
   }
 
+  // Mercado Pago exige a identificação do pagador (CPF) para gerar o
+  // boleto registrado e para pagamentos com cartão — sem ele o gateway
+  // devolve 502 ("payer.identification.type/number required"). O Pix não
+  // precisa de CPF, e o provider fake não coleta nada — por isso a
+  // exigência só vale no gateway real. (O formato — exatamente 11
+  // dígitos — já é validado pelo schema.)
+  if (provider.gateway === 'mercadopago') {
+    if (input.payment.method === 'BOLETO' && !input.payment.payerCpf) {
+      throw ApiError.badRequest('Informe o CPF para gerar o boleto.');
+    }
+    if (input.payment.method === 'CREDIT_CARD' && !input.payment.payerCpf) {
+      throw ApiError.badRequest('Informe o CPF do titular do cartão.');
+    }
+  }
+
   const [payerFirstName, ...payerRest] = String(buyer.name ?? '').split(' ');
   const payerLastName = payerRest.join(' ') || undefined;
 
