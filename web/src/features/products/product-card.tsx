@@ -124,17 +124,17 @@ export function ProductCard({ product, index = 0, showScarcity = false }: Produc
         <div className="flex flex-1 flex-col gap-[5px] px-3.5 pb-3.5 pt-3">
           {/* Marca (prévia v2) — quando informada; senão, a categoria. */}
           {product.brand ? (
-            <p className="text-[0.72rem] font-extrabold uppercase tracking-[0.07em] text-brand-600 dark:text-brand-400">
+            <p className="text-[0.72rem] font-extrabold uppercase tracking-[0.07em] text-brand-700 dark:text-brand-400">
               {product.brand}
             </p>
           ) : (
             product.category && (
-              <p className="text-[0.72rem] font-extrabold uppercase tracking-[0.07em] text-brand-600 dark:text-brand-400">
+              <p className="text-[0.72rem] font-extrabold uppercase tracking-[0.07em] text-brand-700 dark:text-brand-400">
                 {product.category.name}
               </p>
             )
           )}
-          <h3 className="line-clamp-2 min-h-[2.5em] text-[0.93rem] font-semibold leading-[1.35] transition-colors group-hover:text-brand-600 dark:group-hover:text-brand-400">
+          <h3 className="line-clamp-2 min-h-[2.5em] text-[0.93rem] font-semibold leading-[1.35] transition-colors group-hover:text-brand-700 dark:group-hover:text-brand-400">
             {product.title}
           </h3>
           {product.reviewCount > 0 ? (
@@ -195,7 +195,7 @@ export function ProductCard({ product, index = 0, showScarcity = false }: Produc
               onClick={handleAddToCart}
               disabled={outOfStock}
               aria-label="Adicionar ao carrinho"
-              className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-brand-500 bg-brand-50 text-brand-600 transition-colors hover:bg-brand-500/15 disabled:opacity-40 dark:text-brand-400"
+              className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-brand-500 bg-brand-50 text-brand-700 transition-colors hover:bg-brand-500/15 disabled:opacity-40 dark:text-brand-400"
             >
               <ShoppingBag className="h-5 w-5" />
             </button>

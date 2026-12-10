@@ -75,7 +75,9 @@
 
 @layer utilities {
   .glass {
-    @apply border border-border/60 bg-background/70 backdrop-blur-xl;
+    /* Painel opaco: a versão translúcida (bg-background/70) deixava o
+       conteúdo da página aparecer atrás dos menus e o texto ilegível. */
+    @apply border border-border/60 bg-card backdrop-blur-xl;
   }
 
   /* Metallic gold wordmark / emphasis */
@@ -86,8 +88,24 @@
     color: transparent;
   }
 
+  /* Mesma identidade dourada, com tons escuros para fundo claro: o
+     gradiente claro some no branco (ex.: logotipo na página de login).
+     No modo escuro volta o gradiente claro, legível no fundo escuro. */
+  .gradient-text-on-light {
+    background-image: linear-gradient(135deg, #96750f 0%, #8a6a14 45%, #6d520c 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .dark .gradient-text-on-light {
+    background-image: linear-gradient(135deg, #f5e6a8 0%, #e3b93c 42%, #b98a1c 100%);
+  }
+
   .gradient-brand {
-    background-image: linear-gradient(135deg, #f0d978 0%, #e3b93c 48%, #b98a1c 100%);
+    /* Sem o amarelo bem pálido (#f0d978): o botão ficava lavado e o
+       texto escuro perdia contraste nas bordas do gradiente. */
+    background-image: linear-gradient(135deg, #e3b93c 0%, #cfa51c 48%, #96750f 100%);
   }
 
   .text-shopping {

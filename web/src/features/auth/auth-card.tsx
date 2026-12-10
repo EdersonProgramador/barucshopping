@@ -19,7 +19,7 @@ export function AuthCard({ title, description, children, footer }: AuthCardProps
         className="w-full max-w-md space-y-6"
       >
         <div className="flex flex-col items-center gap-4 text-center">
-          <Logo />
+          <Logo tone="light" />
           <div className="space-y-1">
             <h1 className="font-display text-2xl font-bold">{title}</h1>
             <p className="text-sm text-muted-foreground">{description}</p>

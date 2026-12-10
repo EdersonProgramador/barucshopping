@@ -52,7 +52,7 @@ function ResetPasswordForm() {
       title="Nova senha"
       description="Escolha uma nova senha para a sua conta."
       footer={
-        <Link href="/login" className="font-medium text-brand-600 hover:underline dark:text-brand-400">
+        <Link href="/login" className="font-medium text-brand-700 hover:underline dark:text-brand-400">
           Voltar para o login
         </Link>
       }

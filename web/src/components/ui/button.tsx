@@ -16,7 +16,7 @@ const buttonVariants = cva(
           'border border-border bg-transparent hover:bg-muted/60',
         ghost: 'hover:bg-muted/60',
         destructive: 'bg-red-600 text-white hover:bg-red-700',
-        link: 'text-brand-600 underline-offset-4 hover:underline dark:text-brand-400',
+        link: 'text-brand-700 underline-offset-4 hover:underline dark:text-brand-400',
       },
       size: {
         sm: 'h-9 px-3.5 text-xs',

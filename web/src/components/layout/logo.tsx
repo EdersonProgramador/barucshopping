@@ -38,7 +38,17 @@ export function BarucIcon({ className }: { className?: string }) {
   );
 }
 
-export function Logo({ className, stacked = false }: { className?: string; stacked?: boolean }) {
+export function Logo({
+  className,
+  stacked = false,
+  tone = 'dark',
+}: {
+  className?: string;
+  stacked?: boolean;
+  /** 'dark': logotipo sobre fundo escuro (cabeçalho/rodapé). 'light': sobre
+   *  fundo claro (páginas de autenticação) — usa dourado escuro legível. */
+  tone?: 'dark' | 'light';
+}) {
   return (
     <Link
       href="/"
@@ -48,7 +58,12 @@ export function Logo({ className, stacked = false }: { className?: string; stack
       <BarucIcon />
       {stacked ? (
         <span className="flex flex-col leading-none">
-          <span className="font-display text-lg font-extrabold uppercase tracking-[0.22em] gradient-text">
+          <span
+            className={cn(
+              'font-display text-lg font-extrabold uppercase tracking-[0.22em]',
+              tone === 'light' ? 'gradient-text-on-light' : 'gradient-text'
+            )}
+          >
             Baruc
           </span>
           <span className="mt-1 text-[0.62rem] font-semibold uppercase tracking-[0.38em] text-shopping">
@@ -57,7 +72,12 @@ export function Logo({ className, stacked = false }: { className?: string; stack
         </span>
       ) : (
         <span className="flex flex-col leading-none sm:flex-row sm:items-baseline sm:gap-2">
-          <span className="font-display text-lg font-extrabold uppercase tracking-[0.18em] gradient-text">
+          <span
+            className={cn(
+              'font-display text-lg font-extrabold uppercase tracking-[0.18em]',
+              tone === 'light' ? 'gradient-text-on-light' : 'gradient-text'
+            )}
+          >
             Baruc
           </span>
           <span className="text-[0.65rem] font-semibold uppercase tracking-[0.32em] text-shopping sm:text-xs">

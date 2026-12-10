@@ -124,7 +124,7 @@ export function Navbar() {
                     <LayoutDashboard className="h-4 w-4" /> Painel admin
                   </DropdownItem>
                 )}
-                <DropdownItem onClick={logout} className="text-red-500 hover:bg-red-500/10">
+                <DropdownItem onClick={logout} className="text-red-600 hover:bg-red-500/10 dark:text-red-400">
                   <LogOut className="h-4 w-4" /> Sair
                 </DropdownItem>
               </div>
@@ -199,7 +199,7 @@ export function Navbar() {
             <Link
               href="/login"
               onClick={() => setMobileMenuOpen(false)}
-              className="mt-2 rounded-xl gradient-brand px-4 py-3 text-center text-sm font-medium text-white"
+              className="mt-2 rounded-xl gradient-brand px-4 py-3 text-center text-sm font-medium text-navy-950"
             >
               Entrar
             </Link>

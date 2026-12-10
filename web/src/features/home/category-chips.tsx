@@ -31,7 +31,7 @@ export function CategoryChips() {
       <ul className="flex gap-4 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <li className="shrink-0">
           <Link href="/products" className="group flex w-20 flex-col items-center gap-2">
-            <span className="flex h-[76px] w-[76px] items-center justify-center rounded-full border-2 border-border bg-brand-500/10 text-brand-600 transition-colors group-hover:border-brand-500 dark:text-brand-400">
+            <span className="flex h-[76px] w-[76px] items-center justify-center rounded-full border-2 border-border bg-brand-500/10 text-brand-700 transition-colors group-hover:border-brand-500 dark:text-brand-400">
               <LayoutGrid className="h-7 w-7" aria-hidden />
             </span>
             <span className="text-center text-xs font-medium leading-tight">Todos</span>
@@ -54,7 +54,7 @@ export function CategoryChips() {
                         className="object-cover"
                       />
                     ) : (
-                      <span className="flex h-full w-full items-center justify-center bg-brand-500/10 text-xl font-black text-brand-600 dark:text-brand-400">
+                      <span className="flex h-full w-full items-center justify-center bg-brand-500/10 text-xl font-black text-brand-700 dark:text-brand-400">
                         {initials(category.name)}
                       </span>
                     )}
@@ -71,7 +71,7 @@ export function CategoryChips() {
                   href={`/products?search=${encodeURIComponent(department.search)}`}
                   className="group flex w-20 flex-col items-center gap-2"
                 >
-                  <span className="flex h-[76px] w-[76px] items-center justify-center rounded-full border-2 border-border bg-brand-500/10 text-xl font-black text-brand-600 transition-colors group-hover:border-brand-500 dark:text-brand-400">
+                  <span className="flex h-[76px] w-[76px] items-center justify-center rounded-full border-2 border-border bg-brand-500/10 text-xl font-black text-brand-700 transition-colors group-hover:border-brand-500 dark:text-brand-400">
                     {initials(department.name)}
                   </span>
                   <span className="text-center text-xs font-medium leading-tight">

@@ -56,7 +56,7 @@ function LoginForm() {
           Ainda não tem conta?{' '}
           <Link
             href="/register"
-            className="font-medium text-brand-600 hover:underline dark:text-brand-400"
+            className="font-medium text-brand-700 hover:underline dark:text-brand-400"
           >
             Criar conta grátis
           </Link>
@@ -93,7 +93,7 @@ function LoginForm() {
         <div className="flex justify-end">
           <Link
             href="/forgot-password"
-            className="text-xs text-muted-foreground transition-colors hover:text-brand-600 dark:hover:text-brand-400"
+            className="text-xs font-medium text-brand-700 transition-colors hover:text-brand-600 hover:underline dark:text-brand-400 dark:hover:text-brand-300"
           >
             Esqueceu a senha?
           </Link>
@@ -101,7 +101,6 @@ function LoginForm() {
         <Button type="submit" size="lg" className="w-full" isLoading={loading}>
           Entrar
         </Button>
-        <p className="rounded-xl bg-muted/60 p-3 text-center text-xs text-muted-foreground"></p>
       </form>
     </AuthCard>
   );

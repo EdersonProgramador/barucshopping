@@ -16,7 +16,7 @@ export function SectionHeader({ eyebrow, title, description, href, linkLabel }: 
     <Reveal className="mb-8 flex flex-wrap items-end justify-between gap-4">
       <div className="space-y-1.5">
         {eyebrow && (
-          <p className="text-xs font-bold uppercase tracking-[0.3em] text-brand-600 dark:text-brand-400">
+          <p className="text-xs font-bold uppercase tracking-[0.3em] text-brand-700 dark:text-brand-400">
             {eyebrow}
           </p>
         )}
