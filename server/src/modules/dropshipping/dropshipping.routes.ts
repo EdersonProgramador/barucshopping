@@ -3,6 +3,11 @@ import { z } from 'zod';
 import { validate } from '../../middlewares/validate.middleware';
 import { requireAdmin } from '../../middlewares/auth.middleware';
 import { dropshippingService } from './dropshipping.service';
+import {
+  backfillDropiQueue,
+  listDropiQueue,
+  markDropiOrdered,
+} from './dropi-fulfillment.service';
 import { getAliExpressAuthStatus, handleAliExpressCallback } from './aliexpress.auth';
 
 /**
@@ -68,6 +73,51 @@ dropshippingRoutes.get('/suppliers', async (_req, res, next) => {
     next(err);
   }
 });
+
+// ---------------------------------------------------------------------------
+// Fila de atendimento Dropi (Fase 1 — semi-automação, sem API da Dropi).
+// Quando um pedido vira PAID, uma tarefa é criada aqui com os dados prontos
+// para copiar. O pedido na Dropi e o pagamento ao fornecedor (Pix) são
+// manuais — esta fila só organiza o trabalho. Nenhuma chamada externa.
+// ---------------------------------------------------------------------------
+dropshippingRoutes.get('/fulfillment', async (req, res, next) => {
+  try {
+    const status =
+      typeof req.query.status === 'string' && req.query.status.length > 0
+        ? req.query.status
+        : undefined;
+    res.json(await listDropiQueue(status));
+  } catch (err) {
+    next(err);
+  }
+});
+
+dropshippingRoutes.post('/fulfillment/backfill', async (_req, res, next) => {
+  try {
+    res.json(await backfillDropiQueue());
+  } catch (err) {
+    next(err);
+  }
+});
+
+const markOrderedSchema = z.object({
+  // Nº do pedido na Dropi (opcional — preencha depois de comprar no painel).
+  supplierOrderId: z.string().trim().min(1).max(60).optional(),
+});
+
+dropshippingRoutes.post(
+  '/fulfillment/:id/ordered',
+  validate({ body: markOrderedSchema }),
+  async (req, res, next) => {
+    try {
+      res.json(
+        await markDropiOrdered(req.params.id, req.body.supplierOrderId),
+      );
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 const createSupplierSchema = z.object({
   name: z.string().min(2).max(120),

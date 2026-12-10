@@ -5,6 +5,7 @@ import { mercadoPagoClient } from './mercadopago.client';
 import { restockItems } from '../orders/order.service';
 import { awardPoints, POINTS } from '../loyalty/loyalty.service';
 import { notify } from '../notifications/notification.service';
+import { createDropiTasks } from '../dropshipping/dropi-fulfillment.service';
 
 /**
  * Confirms a payment from the gateway side. The webhook only *notifies*;
@@ -74,6 +75,14 @@ export const paymentService = {
           data: { status: 'PAID' },
           include: { items: true, payment: true },
         });
+      });
+      // Fila de atendimento Dropi (Fase 1): pedido pago com item Dropi
+      // gera uma tarefa em /admin/fulfillment com os dados prontos para
+      // copiar. Só organiza o trabalho manual — NÃO envia pedido a
+      // fornecedor nenhum e NÃO paga ninguém. A criação é idempotente, e
+      // uma falha aqui não desfaz o pagamento confirmado.
+      createDropiTasks(updated.id).catch((err) => {
+        console.error('[dropi-queue] falha ao criar tarefa do pedido', updated.code, err);
       });
       return {
         orderId: updated.id,

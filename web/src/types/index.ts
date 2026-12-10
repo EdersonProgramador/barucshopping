@@ -182,6 +182,7 @@ export interface Order {
   // do comprador ficam aqui.
   guestName?: string | null;
   guestEmail?: string | null;
+  guestPhone?: string | null;
 }
 
 export interface ShippingOption {
@@ -190,6 +191,38 @@ export interface ShippingOption {
   carrier: string;
   price: number;
   estimatedDays: { min: number; max: number };
+}
+
+/**
+ * Item da fila de atendimento Dropi: item do pedido + dados do fornecedor
+ * (SKU e custo na Dropi) para copiar no painel da Dropi.
+ */
+export interface FulfillmentItem extends OrderItem {
+  product?: {
+    supplierSku: string | null;
+    costPrice: number | null; // cents
+    supplier: { name: string } | null;
+  } | null;
+}
+
+/**
+ * Tarefa da fila de atendimento Dropi (DropshipOrder com source='dropi').
+ * status: 'AWAITING_PAYMENT' = aguardando compra na Dropi;
+ * 'PROCESSING' = pedido feito na Dropi, aguardando envio do fornecedor.
+ */
+export interface FulfillmentTask {
+  id: string;
+  orderId: string;
+  supplierId: string;
+  status: string;
+  supplierOrderId: string | null;
+  trackingNumber: string | null;
+  carrier: string | null;
+  costCents: number;
+  createdAt: string;
+  updatedAt: string;
+  supplier: { id: string; name: string };
+  order: Omit<Order, 'items'> & { items: FulfillmentItem[] };
 }
 
 export interface CouponValidation {
