@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { validate } from '../../middlewares/validate.middleware';
 import { requireAdmin } from '../../middlewares/auth.middleware';
 import { ApiError } from '../../utils/api-error';
-import { dropshippingService } from './dropshipping.service';
+import { dropshippingService, CJ_QUOTE_ZIP } from './dropshipping.service';
 import { cjClient } from './cj.client';
 import {
   backfillDropiQueue,
@@ -259,7 +259,9 @@ dropshippingRoutes.post('/cj/freight', validate({ body: cjFreightSchema }), asyn
     const options = await cjClient.getFreightOptions({
       lines: [{ vid: req.body.vid, quantity: req.body.quantity }],
       ...(req.body.fromCountryCode ? { fromCountryCode: req.body.fromCountryCode } : {}),
-      ...(req.body.zip ? { zip: req.body.zip } : {}),
+      // Sem CEP a CJ já devolveu zero opções para o Brasil: usa o CEP da
+      // loja como destino padrão quando o chamador não informa um.
+      zip: req.body.zip ?? CJ_QUOTE_ZIP,
     });
     res.json({ options, best: cjClient.pickBestFreightOption(options) ?? null });
   } catch (err) {

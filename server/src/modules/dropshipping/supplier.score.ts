@@ -21,6 +21,22 @@
  *
  * Recommended threshold for the first import batch: score >= 70 AND no
  * hard reject. Re-score monthly — supplier quality drifts.
+ *
+ * CJ score (scoreCJSupplier) — separate weights, because CJ does not
+ * report positive feedback or store age. Uses only what CJ reports:
+ *
+ *   orders volume           30 pts  (2.000+ = full marks)
+ *   ships from Brazil       20 pts  (BR warehouse; Brazil line = 8)
+ *   delivery estimate       25 pts  (<= 15 days = full marks)
+ *   tracking available      25 pts  (tracked Brazil line quoted)
+ *
+ * Minimum for CJ import: 95 (enforced in importCJProduct). Achievable
+ * only by proven sellers with BR stock, fast delivery and tracking,
+ * e.g.: 1.000+ orders + BR + <=15d + tracking = 95; 2.000+ orders +
+ * BR + <=20d + tracking = 95. No hard rejects in the CJ score: the 95
+ * gate does the filtering. When no freight could be quoted at all, the
+ * score is incomplete (delivery + tracking unknown) and the import
+ * proceeds with a warning instead of being blocked — see importCJProduct.
  */
 
 export interface SupplierScoreInput {
@@ -110,6 +126,71 @@ export interface RankedSupplier<T extends SupplierScoreInput> {
   score: SupplierScore;
 }
 
+/** Extra CJ-only input: whether a Brazil shipping line was quoted. */
+export interface CJSupplierScoreInput extends SupplierScoreInput {
+  /** A Brazil line (ex.: YunExpress Brazil Direct Line) was quoted. */
+  brazilLineAvailable?: boolean;
+}
+
+/**
+ * CJ-only supplier score (0–100). scoreSupplier (AliExpress) is untouched.
+ *
+ * Weights use only data CJ reports — orders under the product, shipping
+ * origin, delivery estimate from the fastest Brazil freight line, and
+ * tracking. Positive feedback and store age are not reported by CJ, so
+ * they are not part of this score.
+ *
+ *   orders volume       30 pts  (>= 2.000 = 30, >= 1.000 = 25, >= 500 = 20,
+ *                                >= 100 = 12, > 0 = 6)
+ *   ships from Brazil   20 pts  (BR warehouse = 20; Brazil line only = 8)
+ *   delivery estimate   25 pts  (<= 15d = 25, <= 20d = 20, <= 25d = 14,
+ *                                <= 35d = 7)
+ *   tracking            25 pts  (tracked line quoted = 25)
+ *
+ * No hard rejects: importCJProduct enforces the minimum (95) when a
+ * freight quote exists. Without any quote the score is incomplete and
+ * the import proceeds with a warning (see importCJProduct).
+ */
+export function scoreCJSupplier(input: CJSupplierScoreInput): SupplierScore {
+  const reasons: string[] = [];
+  let score = 0;
+
+  // --- Orders volume: 30 pts ---
+  const orders = input.ordersCount ?? 0;
+  score +=
+    orders >= 2000 ? 30 : orders >= 1000 ? 25 : orders >= 500 ? 20 : orders >= 100 ? 12 : orders > 0 ? 6 : 0;
+  if (orders < 1000) reasons.push(`Volume baixo: ${orders} pedidos (ideal: 1.000+)`);
+
+  // --- Ships from Brazil: 20 pts (Brazil line only = 8) ---
+  const shipsFromBr = (input.shipsFrom ?? '').toUpperCase().includes('BR');
+  if (shipsFromBr) {
+    score += 20;
+  } else if (input.brazilLineAvailable) {
+    score += 8;
+    reasons.push('Sem estoque no Brasil (linha brasileira disponível)');
+  } else {
+    reasons.push('Não envia do Brasil e sem linha brasileira cotada');
+  }
+
+  // --- Delivery estimate: 25 pts ---
+  if (input.deliveryDaysMax != null) {
+    const d = input.deliveryDaysMax;
+    score += d <= 15 ? 25 : d <= 20 ? 20 : d <= 25 ? 14 : d <= 35 ? 7 : 0;
+    if (d > 15) reasons.push(`Prazo estimado de até ${d} dias (ideal: até 15)`);
+  } else {
+    reasons.push('Prazo de entrega não informado');
+  }
+
+  // --- Tracking: 25 pts ---
+  if (input.trackingAvailable === true) {
+    score += 25;
+  } else {
+    reasons.push('Rastreio não confirmado para o Brasil');
+  }
+
+  return { score: clamp(Math.round(score), 0, 100), rejected: false, reasons };
+}
+
 /** Best first; rejected suppliers sink to the end, still visible for audit. */
 export function rankSuppliers<T extends SupplierScoreInput>(suppliers: T[]): RankedSupplier<T>[] {
   return suppliers
@@ -128,4 +209,13 @@ export function rankSuppliers<T extends SupplierScoreInput>(suppliers: T[]): Ran
  *   scoreSupplier({ storeAgeYears: 0.2, ordersCount: 10 }) -> 0, rejected
  *   scoreSupplier({ positiveFeedbackRate: 96, storeAgeYears: 1, ordersCount: 150,
  *     isChoice: true, deliveryDaysMax: 30 }) -> 30+14+7+8+7 = 66, not rejected
+ *
+ * CJ score (scoreCJSupplier):
+ *   scoreCJSupplier({ ordersCount: 2500, shipsFrom: 'BR', deliveryDaysMax: 12,
+ *     trackingAvailable: true }) -> 30+20+25+25 = 100
+ *   scoreCJSupplier({ ordersCount: 1200, shipsFrom: 'BR', deliveryDaysMax: 14,
+ *     trackingAvailable: true }) -> 25+20+25+25 = 95
+ *   scoreCJSupplier({ ordersCount: 5000, shipsFrom: 'CN', brazilLineAvailable: true,
+ *     deliveryDaysMax: 12, trackingAvailable: true }) -> 30+8+25+25 = 88
+ *   scoreCJSupplier({ ordersCount: 0, shipsFrom: 'CN' }) -> 0
  */
