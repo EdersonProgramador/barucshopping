@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { validate } from '../../middlewares/validate.middleware';
 import { requireAdmin } from '../../middlewares/auth.middleware';
+import { ApiError } from '../../utils/api-error';
 import { dropshippingService } from './dropshipping.service';
 import { cjClient } from './cj.client';
 import {
@@ -278,6 +279,11 @@ dropshippingRoutes.post('/cj/import', validate({ body: importCJSchema }), async 
   try {
     res.status(201).json(await dropshippingService.importCJProduct(req.body));
   } catch (err) {
+    // ApiError não gera log no errorHandler: registra só status e mensagem,
+    // nunca token, chave ou corpo da requisição.
+    const status = err instanceof ApiError ? err.statusCode : 500;
+    const message = err instanceof Error ? err.message : 'Erro desconhecido';
+    console.error(`[cj/import] falha na importação (status ${status}): ${message}`);
     next(err);
   }
 });

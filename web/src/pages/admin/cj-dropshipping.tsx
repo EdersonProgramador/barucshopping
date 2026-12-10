@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import axios from 'axios';
-import { Download, Package, Search, Truck } from 'lucide-react';
+import { AlertTriangle, Download, Package, Search, Truck, X } from 'lucide-react';
 import { adminService } from '@/services/admin.service';
 import { productService } from '@/services/product.service';
 import { toast } from '@/stores/toast-store';
@@ -100,6 +100,11 @@ export default function AdminCJDropshippingPage() {
   const [result, setResult] = useState<CJSearchResult | null>(null);
   const [searched, setSearched] = useState(false);
 
+  // Último erro de busca, frete ou importação, exibido numa caixa persistente
+  // na página (o toast some em 4s). Fica visível até ser dispensado ou até a
+  // próxima ação bem-sucedida.
+  const [lastError, setLastError] = useState<string | null>(null);
+
   // Produto com o formulário de importação aberto.
   const [importing, setImporting] = useState<CJSearchProduct | null>(null);
   const [categoryId, setCategoryId] = useState('');
@@ -128,8 +133,12 @@ export default function AdminCJDropshippingPage() {
     onSuccess: (data) => {
       setResult(data);
       setSearched(true);
+      setLastError(null);
     },
-    onError: (error) => toast.error(cjErrorMessage(error)),
+    onError: (error) => {
+      setLastError(cjErrorMessage(error));
+      toast.error(cjErrorMessage(error));
+    },
   });
 
   const importProduct = useMutation({
@@ -141,6 +150,7 @@ export default function AdminCJDropshippingPage() {
     }) => adminService.cjImport(input),
     onSuccess: (data, variables) => {
       setImportResult(data);
+      setLastError(null);
       setImportedCjProductId(variables.cjProductId);
       const vid = data.product.supplierSku;
       if (vid) {
@@ -148,7 +158,10 @@ export default function AdminCJDropshippingPage() {
       }
       toast.success('Produto importado como inativo — revise antes de publicar');
     },
-    onError: (error) => toast.error(cjErrorMessage(error)),
+    onError: (error) => {
+      setLastError(cjErrorMessage(error));
+      toast.error(cjErrorMessage(error));
+    },
   });
 
   function handleSearch(page: number) {
@@ -171,7 +184,9 @@ export default function AdminCJDropshippingPage() {
     try {
       const data = await adminService.cjFreight(vid, 1);
       setFreightByPid((prev) => ({ ...prev, [productId]: data }));
+      setLastError(null);
     } catch (error) {
+      setLastError(cjErrorMessage(error));
       toast.error(cjErrorMessage(error));
     } finally {
       setFreightLoadingPid(null);
@@ -210,6 +225,29 @@ export default function AdminCJDropshippingPage() {
           a loja depois de revisado.
         </p>
       </div>
+
+      {lastError && (
+        <div
+          role="alert"
+          className="flex items-start gap-3 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-red-700 dark:text-red-400"
+        >
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" aria-hidden />
+          <div className="min-w-0 flex-1">
+            <p className="font-semibold">Não foi possível concluir</p>
+            <p className="mt-1 break-words">{lastError}</p>
+          </div>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            onClick={() => setLastError(null)}
+            aria-label="Dispensar erro"
+            className="shrink-0 px-2"
+          >
+            <X className="h-4 w-4" aria-hidden />
+          </Button>
+        </div>
+      )}
 
       <Card>
         <CardContent className="pt-6">
