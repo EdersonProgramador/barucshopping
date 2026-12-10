@@ -8,6 +8,7 @@ import { ORDER_STATUS_LABELS } from '@/features/orders/order-status-badge';
 import { Pagination } from '@/components/ui/pagination';
 import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { TrackingForm } from '@/components/admin/tracking-form';
 import type { OrderStatus } from '@/types';
 
 const STATUSES = Object.keys(ORDER_STATUS_LABELS) as OrderStatus[];
@@ -74,6 +75,7 @@ export default function AdminOrdersPage() {
                 <th className="p-3 font-medium">Itens</th>
                 <th className="p-3 font-medium">Total</th>
                 <th className="p-3 font-medium">Status</th>
+                <th className="p-3 font-medium">Rastreio</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border bg-card">
@@ -107,6 +109,19 @@ export default function AdminOrdersPage() {
                         </option>
                       ))}
                     </select>
+                  </td>
+                  <td className="min-w-72 p-3">
+                    {['PAID', 'PROCESSING', 'SHIPPED', 'DELIVERED'].includes(order.status) ? (
+                      <TrackingForm
+                        compact
+                        orderId={order.id}
+                        orderCode={order.code}
+                        initialTrackingNumber={order.trackingNumber}
+                        initialCarrier={order.carrier}
+                      />
+                    ) : (
+                      <span className="text-xs text-muted-foreground">—</span>
+                    )}
                   </td>
                 </tr>
               ))}

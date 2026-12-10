@@ -7,6 +7,7 @@ import { computeCouponDiscount, findValidCoupon } from '../coupons/coupon.servic
 import { findShippingOption } from './shipping.service';
 import { awardPoints, POINTS } from '../loyalty/loyalty.service';
 import { notify } from '../notifications/notification.service';
+import { createDropiTasks } from '../dropshipping/dropi-fulfillment.service';
 import {
   resolvePaymentProvider,
   type CreatedPayment,
@@ -187,7 +188,7 @@ export const orderService = {
         });
       }
 
-      return tx.order.update({
+      const updated = await tx.order.update({
         where: { id },
         data: {
           status,
@@ -199,6 +200,35 @@ export const orderService = {
         },
         include: orderInclude,
       });
+
+      // Rastreio: propaga código/transportadora para as tarefas de
+      // dropshipping do pedido (fila Dropi), junto com o pedido.
+      if (status === 'SHIPPED' && tracking?.trackingNumber) {
+        await tx.dropshipOrder.updateMany({
+          where: { orderId: id },
+          data: {
+            trackingNumber: tracking.trackingNumber,
+            ...(tracking.carrier !== undefined ? { carrier: tracking.carrier } : {}),
+          },
+        });
+      }
+
+      // Aviso ao cliente quando o pedido sai para entrega. Só quem tem
+      // conta recebe notificação no app — visitante acompanha por código +
+      // e-mail em /acompanhar-pedido.
+      if (status === 'SHIPPED' && order.status !== 'SHIPPED' && order.userId) {
+        await notify(tx, {
+          userId: order.userId,
+          type: 'ORDER',
+          title: `Pedido ${order.code} enviado 📦`,
+          body: tracking?.trackingNumber
+            ? `Seu pedido está a caminho! Rastreio: ${tracking.trackingNumber}${tracking.carrier ? ` (${tracking.carrier})` : ''}.`
+            : 'Seu pedido está a caminho!',
+          link: `/account/orders/${id}`,
+        });
+      }
+
+      return updated;
     });
   },
 
@@ -438,7 +468,7 @@ async function runCheckout(buyer: CheckoutBuyer, address: CheckoutAddressSnapsho
   // earned on a real approval — never on a pending Pix/boleto — and only
   // for logged-in buyers.
   const approved = createdPayment.status === 'APPROVED';
-  return prisma.$transaction(async (tx) => {
+  const updated = await prisma.$transaction(async (tx) => {
     await tx.payment.create({
       data: {
         orderId: order.id,
@@ -469,19 +499,26 @@ async function runCheckout(buyer: CheckoutBuyer, address: CheckoutAddressSnapsho
       });
     }
 
-    // TODO (dropshipping): auto-fulfill hook point — DO NOT enable yet.
-    // When the order is PAID (fake mode, or the webhook after a real
-    // payment) and ALIEXPRESS_DS_ENABLED=true, call here (after the
-    // transaction commits, never inside it):
-    //   await dropshippingService.fulfillOrder(order.id)
-    // for orders whose items are all dropshipEnabled. Until then,
-    // fulfillment stays manual via POST /admin/dropshipping/fulfill/:orderId.
     return tx.order.update({
       where: { id: order.id },
       data: { status: approved ? 'PAID' : 'PENDING' },
       include: orderInclude,
     });
   });
+
+  // Fila de atendimento Dropi (Fase 1): pedido pago com item Dropi gera
+  // uma tarefa em /admin/fulfillment com os dados prontos para copiar.
+  // Só organiza o trabalho manual — NÃO envia pedido a fornecedor nenhum
+  // e NÃO paga ninguém. Se a criação falhar, o pedido continua PAID e a
+  // tarefa pode ser recriada pelo backfill (POST /admin/dropshipping/
+  // fulfillment/backfill). Pedido aprovado via webhook (Pix/boleto) cria
+  // a tarefa em payment.service.ts — mesmo ponto, mesma função.
+  if (updated.status === 'PAID') {
+    createDropiTasks(updated.id).catch((err) => {
+      console.error('[dropi-queue] falha ao criar tarefa do pedido', updated.code, err);
+    });
+  }
+  return updated;
 }
 
 /**

@@ -1,5 +1,13 @@
 import { api } from '@/lib/api';
-import type { Category, Coupon, CustomerDetail, DashboardData, Paginated, User } from '@/types';
+import type {
+  Category,
+  Coupon,
+  CustomerDetail,
+  DashboardData,
+  FulfillmentTask,
+  Paginated,
+  User,
+} from '@/types';
 
 export const adminService = {
   async dashboard() {
@@ -52,5 +60,31 @@ export const adminService = {
 
   async removeCoupon(id: string) {
     await api.delete(`/coupons/${id}`);
+  },
+
+  // ---- Fila de atendimento Dropi (pedidos pagos aguardando compra no
+  // painel da Dropi). O pagamento ao fornecedor é manual — a fila só
+  // organiza o trabalho.
+  async fulfillment(status?: string) {
+    const { data } = await api.get<FulfillmentTask[]>('/admin/dropshipping/fulfillment', {
+      params: { status },
+    });
+    return data;
+  },
+
+  async markFulfillmentOrdered(id: string, supplierOrderId?: string) {
+    const { data } = await api.post<FulfillmentTask>(
+      `/admin/dropshipping/fulfillment/${id}/ordered`,
+      { supplierOrderId },
+    );
+    return data;
+  },
+
+  /** Cria as tarefas que faltam para pedidos já PAID (ex.: pagos antes do deploy da fila). */
+  async backfillFulfillment() {
+    const { data } = await api.post<{ checkedOrders: number; createdTasks: number }>(
+      '/admin/dropshipping/fulfillment/backfill',
+    );
+    return data;
   },
 };
