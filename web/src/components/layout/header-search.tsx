@@ -77,7 +77,7 @@ export function HeaderSearch({ className, autoFocus = false }: { className?: str
               if (e.key === 'Enter') goToCatalog(term);
               if (e.key === 'Escape') setOpen(false);
             }}
-            placeholder="Busque por produto, marca… pode digitar com erro, a gente entende"
+            placeholder="Busque por produto, marca ou categoria"
             autoComplete="off"
             className="h-full min-w-0 flex-1 bg-transparent text-sm text-[#191919] outline-none placeholder:text-[#55534e]/70"
           />

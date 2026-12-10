@@ -1,4 +1,4 @@
-import { lazy, Suspense, type ComponentProps } from 'react';
+import { type ComponentProps } from 'react';
 import { usePageMeta } from '@/hooks/use-page-meta';
 import { Hero } from '@/features/home/hero';
 import { ProductRail } from '@/features/home/product-rail';
@@ -6,22 +6,10 @@ import { DeferredSection } from '@/components/common/deferred-section';
 import { TrustStrip } from '@/features/home/trust-strip';
 import { SeasonalBanner } from '@/features/home/seasonal-banner';
 import { CategoryChips } from '@/features/home/category-chips';
-import { NewStrip } from '@/features/home/new-strip';
 import { FlashDeals } from '@/features/home/flash-deals';
 import { useProducts } from '@/hooks/use-products';
 import { EmptyState } from '@/components/ui/empty-state';
 import { PackageSearch } from 'lucide-react';
-
-const CampaignsOfYear = lazy(() =>
-  import('@/features/home/campaigns-year').then((m) => ({ default: m.CampaignsOfYear }))
-);
-const MergedInV2 = lazy(() =>
-  import('@/features/home/merged-v2').then((m) => ({ default: m.MergedInV2 }))
-);
-
-function SectionFallback({ height = 320 }: { height?: number }) {
-  return <div className="w-full animate-pulse bg-muted/40" style={{ minHeight: height }} aria-hidden />;
-}
 
 function DeferredRail(props: ComponentProps<typeof ProductRail> & { minHeight?: number }) {
   const { minHeight = 360, ...railProps } = props;
@@ -33,9 +21,10 @@ function DeferredRail(props: ComponentProps<typeof ProductRail> & { minHeight?: 
 }
 
 /**
- * Home no layout da prévia v2 (ordem): hero da campanha sazonal, faixa
- * sazonal, confiança, novidades, categorias em círculos, ofertas
- * relâmpago, mais vendidos, campanhas do ano e seção escura "Nesta v2".
+ * Home da loja: hero da campanha vigente, faixa sazonal, benefícios,
+ * departamentos, ofertas relâmpago (só quando há produtos em promoção),
+ * mais vendidos e lançamentos. Só a campanha da data atual aparece —
+ * o calendário anual de campanhas não é exibido na página.
  * O formulário de newsletter continua no rodapé.
  */
 export default function HomePage() {
@@ -50,7 +39,6 @@ export default function HomePage() {
       <Hero />
       <SeasonalBanner />
       <TrustStrip />
-      <NewStrip />
       <CategoryChips />
 
       {catalogEmpty ? (
@@ -71,22 +59,17 @@ export default function HomePage() {
             href="/products?sort=bestselling"
             filters={{ sort: 'bestselling', limit: 8 }}
           />
+
+          <DeferredRail
+            eyebrow="Acabaram de chegar"
+            title="Lançamentos"
+            href="/products?sort=newest"
+            filters={{ sort: 'newest', limit: 8 }}
+          />
         </>
       )}
 
-      <DeferredSection minHeight={320}>
-        <Suspense fallback={<SectionFallback height={320} />}>
-          <CampaignsOfYear />
-        </Suspense>
-      </DeferredSection>
-
-      <DeferredSection minHeight={420}>
-        <Suspense fallback={<SectionFallback height={420} />}>
-          <MergedInV2 />
-        </Suspense>
-      </DeferredSection>
-
-      {/* Espaço final antes do rodapé (a seção escura é a última da home). */}
+      {/* Espaço final antes do rodapé. */}
       <div className="pb-12" aria-hidden />
     </>
   );

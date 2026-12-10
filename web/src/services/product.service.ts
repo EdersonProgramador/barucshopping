@@ -74,16 +74,6 @@ export const productService = {
     }
   },
 
-  async priceHistory(id: string, days: 30 | 90 | 365) {
-    const { data } = await api.get<{
-      data: { date: string; price: number }[];
-      current: number;
-      lowest90: number;
-      isLowest: boolean;
-    }>(`/products/${id}/price-history`, { params: { days } });
-    return data;
-  },
-
   async reviews(productId: string, page = 1, sort: 'recent' | 'helpful' | 'rating' = 'recent') {
     const { data } = await api.get<Paginated<Review> & { distribution: RatingBucket[] }>(
       `/reviews/product/${productId}`,

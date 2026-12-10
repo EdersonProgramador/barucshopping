@@ -14,7 +14,6 @@ const sections = [
     title: 'Loja',
     links: [
       { label: 'Todos os produtos', href: '/products' },
-      { label: 'Ofertas', href: '/products?onSale=true' },
       { label: 'Mais vendidos', href: '/products?sort=bestselling' },
       { label: 'Lançamentos', href: '/products?sort=newest' },
     ],
@@ -67,10 +66,10 @@ export function Footer() {
       <div className="border-b border-white/10">
         <div className="container flex flex-col items-start justify-between gap-6 py-16 md:flex-row md:items-center">
           <h2 className="font-heading text-4xl uppercase leading-[0.95] text-white sm:text-6xl">
-            <SplitReveal text="Pronto para o" stagger={0.05} />
+            <SplitReveal text="Tudo o que você" stagger={0.05} />
             <br />
             <span className="gradient-text">
-              <SplitReveal text="próximo nível?" stagger={0.05} delay={0.2} />
+              <SplitReveal text="procura está aqui" stagger={0.05} delay={0.2} />
             </span>
           </h2>
           <Magnetic>
@@ -90,8 +89,8 @@ export function Footer() {
         <div className="space-y-5">
           <Logo />
           <p className="max-w-xs text-sm text-white/60">
-            Praticidade, confiança e ofertas para você. Sua experiência premium começa na Baruc
-            Shopping.
+            Eletrônicos, casa e cozinha, moda, beleza e muito mais — com preço justo e
+            entrega no prazo.
           </p>
           {/* Dados da loja — CNPJ e WhatsApp da conta Dropi (09/12/2026); o dono
               deve confirmar antes de publicar. Endereço não publicado aqui. */}
@@ -155,7 +154,8 @@ export function Footer() {
             Receba as ofertas
           </h3>
           <p className="text-sm text-white/60">
-            Lançamentos e ofertas exclusivas, sem spam. Cupom de 10% na primeira compra.
+            Lançamentos e novidades da loja, sem spam. Ganhe 10% OFF na primeira compra com
+            o cupom BEMVINDO10.
           </p>
           <form onSubmit={handleSubscribe} className="flex gap-2">
             <label htmlFor="footer-newsletter" className="sr-only">
@@ -214,7 +214,6 @@ export function Footer() {
         <div className="container flex flex-col items-center justify-between gap-3 py-6 text-xs text-white/50 sm:flex-row">
           <p>© {new Date().getFullYear()} Baruc Shopping. Todos os direitos reservados.</p>
           <div className="flex items-center gap-4">
-            <p>Feito com React 19, Express e Prisma</p>
             <Magnetic strength={0.5}>
               <button
                 onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}

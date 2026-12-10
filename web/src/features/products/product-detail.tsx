@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from '@/components/common/link';
 import { ChevronRight, Heart, Package, RotateCcw, ShieldCheck, ShoppingBag, Zap } from 'lucide-react';
 import { useProduct, useRelatedProducts } from '@/hooks/use-products';
@@ -28,9 +28,6 @@ import NotFoundPage from '@/pages/not-found';
 import { finalPrice, formatDeliveryRange, formatPrice } from '@/lib/utils';
 import { FREE_SHIPPING_THRESHOLD } from '@/features/cart/free-shipping-bar';
 import { trackAddToCart, trackProductView } from '@/lib/analytics';
-
-// Recharts only downloads when someone actually opens a product page
-const PriceHistoryChart = lazy(() => import('./price-history-chart'));
 
 const guarantees = [
   { icon: Package, label: 'Envio em até 24h úteis' },
@@ -301,12 +298,7 @@ export function ProductDetail({ slug }: { slug: string }) {
         </section>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Suspense fallback={<Skeleton className="h-72 w-full rounded-2xl" />}>
-          <PriceHistoryChart productId={product.id} />
-        </Suspense>
-        {related && <BoughtTogether product={product} related={related} />}
-      </div>
+      {related && <BoughtTogether product={product} related={related} />}
 
       <ReviewsSection productId={product.id} />
 

@@ -5,12 +5,13 @@ import Image from '@/components/common/image';
 import { daysLeftInSeason, getSeasonalTheme } from '@/lib/seasonality';
 
 /**
- * Hero da prévia v2: campanha sazonal em duas colunas — texto à esquerda
+ * Hero: campanha sazonal vigente em duas colunas — texto à esquerda
  * (selo da data, título, subtítulo, CTAs) e foto da campanha à direita
  * com selo dourado de contagem regressiva. Textos, gradiente e imagem
  * vêm do tema sazonal ativo (lib/seasonality.ts); fora de qualquer
- * janela vale o tema padrão da loja. Nenhum desconto é inventado:
- * o selo mostra os dias restantes da campanha, calculados da janela real.
+ * janela vale o tema padrão da loja. Nenhum desconto é prometido:
+ * os textos falam de presentes e seleção, e o botão principal abre
+ * o catálogo (não uma página de ofertas vazia).
  */
 export function Hero() {
   const theme = getSeasonalTheme();
@@ -38,7 +39,7 @@ export function Hero() {
           </p>
           <div className="flex flex-wrap items-center gap-3 pt-1">
             <Link
-              href="/products?onSale=true"
+              href="/products"
               className="inline-flex items-center gap-2 rounded-[10px] bg-brand-400 px-5 py-3 text-sm font-extrabold text-[#1c1808] shadow-soft transition-colors hover:bg-brand-300"
             >
               {theme.cta}

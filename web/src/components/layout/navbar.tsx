@@ -10,7 +10,6 @@ import {
   Package,
   ShoppingBag,
   User as UserIcon,
-  Zap,
 } from 'lucide-react';
 import { cn, getInitials } from '@/lib/utils';
 import { useAuth } from '@/hooks/use-auth';
@@ -26,11 +25,11 @@ import { Drawer } from '@/components/ui/drawer';
 import { useRouter } from '@/lib/navigation';
 
 /**
- * Cabeçalho da prévia v2: preto (#141310), busca central com botão
+ * Cabeçalho: preto (#141310), busca central com botão
  * dourado e segunda linha de navegação por departamento (catnav) com
  * rolagem horizontal — padrão Shopee / Amazon / Mercado Livre.
- * Categorias vêm da API (só as que têm produtos); "Ofertas do dia"
- * abre o catálogo com o filtro de promoção.
+ * Categorias vêm da API (só as que têm produtos). O link de ofertas
+ * só volta quando houver produtos em promoção de verdade.
  */
 export function Navbar() {
   const pathname = usePathname();
@@ -172,13 +171,6 @@ export function Navbar() {
               {category.name}
             </Link>
           ))}
-          <Link
-            href="/products?onSale=true"
-            className={cn(catLink(onCatalog && onSale), 'text-brand-400')}
-          >
-            <Zap className="mr-1 inline h-3.5 w-3.5" aria-hidden />
-            Ofertas do dia
-          </Link>
         </div>
       </nav>
 
@@ -202,13 +194,6 @@ export function Navbar() {
             className="rounded-xl px-4 py-3 text-sm font-medium transition-colors hover:bg-muted"
           >
             Produtos
-          </Link>
-          <Link
-            href="/products?onSale=true"
-            onClick={() => setMobileMenuOpen(false)}
-            className="rounded-xl px-4 py-3 text-sm font-medium transition-colors hover:bg-muted"
-          >
-            Ofertas
           </Link>
           {!user && (
             <Link
