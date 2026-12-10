@@ -25,7 +25,7 @@ function NotificationRow({ item, onGo }: { item: Notification; onGo: (link: stri
         !item.read && 'bg-brand-500/5'
       )}
     >
-      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-500/10 text-brand-600 dark:text-brand-400">
+      <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-500/10 text-brand-700 dark:text-brand-400">
         <Icon className="h-4 w-4" aria-hidden />
       </span>
       <span className="min-w-0 flex-1">
@@ -104,7 +104,7 @@ export function NotificationBell({ className }: { className?: string }) {
                 {unread > 0 && (
                   <button
                     onClick={() => markRead.mutate()}
-                    className="flex items-center gap-1 text-xs text-brand-600 hover:underline dark:text-brand-400"
+                    className="flex items-center gap-1 text-xs text-brand-700 hover:underline dark:text-brand-400"
                   >
                     <CheckCheck className="h-3.5 w-3.5" /> Marcar lidas
                   </button>
