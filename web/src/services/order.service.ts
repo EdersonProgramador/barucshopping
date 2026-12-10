@@ -13,7 +13,7 @@ export interface CheckoutInput {
     /** Real mode only: card token from MercadoPago.js (see lib/mercadopago.ts). */
     cardToken?: string;
     installments?: number;
-    /** Real mode only: buyer CPF (digits only), required for card payments. */
+    /** Real mode only: buyer CPF (digits only), required for boleto and card payments. Pix never needs it. */
     payerCpf?: string;
   };
 }

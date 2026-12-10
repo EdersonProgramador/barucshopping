@@ -45,6 +45,15 @@ const paymentMethods: { id: PaymentMethod; label: string; icon: typeof CreditCar
   { id: 'BOLETO', label: 'Boleto', icon: Banknote, hint: 'Compensa em 1 dia útil' },
 ];
 
+/** Formata o CPF com a máscara xxx.xxx.xxx-xx (só dígitos, no máximo 11). */
+function formatCpf(value: string): string {
+  const digits = value.replace(/\D/g, '').slice(0, 11);
+  return digits
+    .replace(/(\d{3})(\d)/, '$1.$2')
+    .replace(/(\d{3})(\d)/, '$1.$2')
+    .replace(/(\d{3})(\d{1,2})$/, '$1-$2');
+}
+
 export function CheckoutFlow() {
   const router = useRouter();
   const queryClient = useQueryClient();
@@ -180,6 +189,14 @@ export function CheckoutFlow() {
       }
       return true;
     }
+    if (method === 'BOLETO') {
+      // Real mode: o Mercado Pago só gera o boleto registrado com o CPF
+      // do pagador. Pix não precisa de CPF e o modo fake não coleta nada.
+      if (isRealPayments) {
+        return payerCpf.replace(/\D/g, '').length === 11;
+      }
+      return true;
+    }
     return true;
   }, [isGuest, guest, addressId, shippingId, method, cardNumber, isRealPayments, cardHolder, cardExpiry, cardCvv, payerCpf]);
 
@@ -218,6 +235,11 @@ export function CheckoutFlow() {
         ? cardToken
           ? { cardToken, cardHolder, installments, payerCpf: payerCpf.replace(/\D/g, '') }
           : { cardNumber: cardNumber.replace(/\s/g, ''), cardHolder }
+        : {}),
+      // Boleto (modo real): o CPF vai como payerCpf — o servidor o envia
+      // como payer.identification do Mercado Pago. Só os dígitos.
+      ...(method === 'BOLETO' && isRealPayments
+        ? { payerCpf: payerCpf.replace(/\D/g, '') }
         : {}),
     };
 
@@ -533,15 +555,7 @@ export function CheckoutFlow() {
                       placeholder="000.000.000-00"
                       inputMode="numeric"
                       value={payerCpf}
-                      onChange={(e) => {
-                        const digits = e.target.value.replace(/\D/g, '').slice(0, 11);
-                        setPayerCpf(
-                          digits
-                            .replace(/(\d{3})(\d)/, '$1.$2')
-                            .replace(/(\d{3})(\d)/, '$1.$2')
-                            .replace(/(\d{3})(\d{1,2})$/, '$1-$2')
-                        );
-                      }}
+                      onChange={(e) => setPayerCpf(formatCpf(e.target.value))}
                       hint="Exigido pelo Mercado Pago para pagamentos com cartão."
                     />
                     <div className="space-y-1.5">
@@ -579,13 +593,25 @@ export function CheckoutFlow() {
             )}
 
             {method === 'BOLETO' && (
-              <div className="flex items-center gap-4 rounded-2xl border border-border p-5">
-                <Banknote className="h-10 w-10 text-brand-500" aria-hidden />
-                <p className="text-sm text-muted-foreground">
-                  {isRealPayments
-                    ? 'O boleto será gerado após a confirmação (vencimento em 3 dias). O pedido é confirmado automaticamente após a compensação.'
-                    : 'O boleto será gerado após a confirmação. Neste projeto de portfólio, a compensação é imediata.'}
-                </p>
+              <div className="space-y-4 rounded-2xl border border-border p-5">
+                <div className="flex items-center gap-4">
+                  <Banknote className="h-10 w-10 text-brand-500" aria-hidden />
+                  <p className="text-sm text-muted-foreground">
+                    {isRealPayments
+                      ? 'O boleto será gerado após a confirmação (vencimento em 3 dias). O pedido é confirmado automaticamente após a compensação.'
+                      : 'O boleto será gerado após a confirmação. Neste projeto de portfólio, a compensação é imediata.'}
+                  </p>
+                </div>
+                {isRealPayments && (
+                  <Input
+                    label="CPF do pagador"
+                    placeholder="000.000.000-00"
+                    inputMode="numeric"
+                    value={payerCpf}
+                    onChange={(e) => setPayerCpf(formatCpf(e.target.value))}
+                    hint="Exigido pelo Mercado Pago para gerar o boleto."
+                  />
+                )}
               </div>
             )}
 
