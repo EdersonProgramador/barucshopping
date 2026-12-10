@@ -79,25 +79,3 @@ dashboardRoutes.get('/', requireAdmin, async (_req, res, next) => {
     next(err);
   }
 });
-
-// TEMPORÁRIO — limpeza única dos dados de demonstração (seed) do banco de
-// produção, a pedido do Ederson (10/12/2026). Apaga SÓ os 48 pedidos com
-// código BS-SEED* e os usuários CUSTOMER com e-mail @example.com (os 6
-// clientes falsos do seed). NÃO toca nos pedidos de teste cancelados nem na
-// conta de cliente do próprio Ederson. REMOVER esta rota logo após o uso.
-dashboardRoutes.post('/seed-cleanup', requireAdmin, async (_req, res, next) => {
-  try {
-    const deletedOrders = await prisma.order.deleteMany({
-      where: { code: { startsWith: 'BS-SEED' } },
-    });
-    const deletedUsers = await prisma.user.deleteMany({
-      where: { role: 'CUSTOMER', email: { endsWith: '@example.com' } },
-    });
-    res.json({
-      deletedSeedOrders: deletedOrders.count,
-      deletedSeedUsers: deletedUsers.count,
-    });
-  } catch (err) {
-    next(err);
-  }
-});
