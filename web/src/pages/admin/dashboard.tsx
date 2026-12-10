@@ -94,7 +94,14 @@ export default function AdminDashboardPage() {
                 {data.recentOrders.map((order) => (
                   <tr key={order.id}>
                     <td className="py-2.5 pr-4 font-mono text-xs">{order.code}</td>
-                    <td className="max-w-32 truncate py-2.5 pr-4">{order.user.name}</td>
+                    <td className="max-w-32 truncate py-2.5 pr-4">
+                      {order.user?.name ?? order.guestName ?? '—'}
+                      {!order.user && (
+                        <span className="ml-1 rounded bg-muted px-1 py-0.5 text-[10px] text-muted-foreground">
+                          Visitante
+                        </span>
+                      )}
+                    </td>
                     <td className="py-2.5 pr-4">
                       <OrderStatusBadge status={order.status} />
                     </td>

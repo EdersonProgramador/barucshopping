@@ -262,7 +262,7 @@ export interface DashboardData {
   revenueByMonth: { key: string; label: string; revenue: number; orders: number }[];
   ordersByStatus: { status: OrderStatus; count: number }[];
   topProducts: Pick<Product, 'id' | 'title' | 'slug' | 'images' | 'sold' | 'price' | 'discount'>[];
-  recentOrders: (Order & { user: { name: string; email: string } })[];
+  recentOrders: (Order & { user: { name: string; email: string } | null })[];
 }
 
 export interface AuthResponse {
