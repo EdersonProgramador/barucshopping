@@ -125,6 +125,9 @@ model Product {
   aliexpressProductId String?
   // Dropshipping (Dropify) — null for non-Dropify products.
   dropifyProductId   String?
+  // Dropshipping (CJ Dropshipping) — null for non-CJ products.
+  // supplierSku holds the CJ variant id (vid) for CJ products.
+  cjProductId        String?
   dropshipEnabled    Boolean   @default(false)
 
   // Marca e tamanho (filtros da prévia v2) — nulos até o backfill.
@@ -147,6 +150,7 @@ model Product {
   @@index([supplierId])
   @@index([aliexpressProductId])
   @@index([dropifyProductId])
+  @@index([cjProductId])
   @@index([brand])
   @@map("products")
 }
@@ -154,7 +158,9 @@ model Product {
 // Dropshipping supplier. One row per AliExpress store (products from the
 // same store share the supplier and its score) — or ONE row for Dropify
 // (the platform itself is the supplier; products come from many brands but
-// are all fulfilled by Dropify, identified by dropifySupplierCode).
+// are all fulfilled by Dropify, identified by dropifySupplierCode) — or one
+// row per CJ supplier (identified by cjSupplierId; products without a CJ
+// supplier id share the single "CJ Dropshipping" row, cjSupplierId = 'cj').
 model Supplier {
   id                   String   @id @default(cuid())
   name                 String
@@ -162,6 +168,9 @@ model Supplier {
   aliexpressStoreId    String?  @unique
   // Dropify supplier code — 'dropify' for the platform row, null for AliExpress stores.
   dropifySupplierCode  String?  @unique
+  // CJ supplier id — from the CJ product payload (`supplier`); 'cj' for the
+  // single "CJ Dropshipping" row used when the product has no supplier id.
+  cjSupplierId         String?  @unique
   positiveFeedbackRate Float?
   storeAgeYears        Float?
   ordersCount          Int?
@@ -178,17 +187,19 @@ model Supplier {
 }
 
 // One row per supplier order created from a local Order (one per supplier
-// for AliExpress; exactly one for Dropify, which is a single supplier).
+// for AliExpress; exactly one for Dropify, which is a single supplier;
+// one per warehouse-origin country for CJ).
 model DropshipOrder {
   id                String   @id @default(cuid())
   orderId           String
   order             Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
   supplierId        String
   supplier          Supplier @relation(fields: [supplierId], references: [id])
-  // 'aliexpress' | 'dropify' — which integration created this row.
+  // 'aliexpress' | 'dropify' | 'cj' — which integration created this row.
   source            String   @default("aliexpress")
   aliexpressOrderId String?  @unique
   dropifyOrderId    String?  @unique
+  cjOrderId         String?  @unique
   supplierOrderId   String?
   trackingNumber    String?
   carrier           String?

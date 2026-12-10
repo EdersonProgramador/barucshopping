@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { validate } from '../../middlewares/validate.middleware';
 import { requireAdmin } from '../../middlewares/auth.middleware';
 import { dropshippingService } from './dropshipping.service';
+import { cjClient } from './cj.client';
 import {
   backfillDropiQueue,
   listDropiQueue,
@@ -221,6 +222,96 @@ dropshippingRoutes.post('/dropify/fulfill/:orderId', async (req, res, next) => {
 dropshippingRoutes.post('/dropify/tracking/:dropshipOrderId/sync', async (req, res, next) => {
   try {
     res.json(await dropshippingService.syncDropifyTracking(req.params.dropshipOrderId));
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// CJ Dropshipping (Open API 2.0) — 2ª fonte internacional. Documentação
+// pública confirmada (ver cj.client.ts). Sem CJ_API_KEY, as chamadas
+// falham fechado (503) — nenhuma chamada real sai sem credencial.
+// ---------------------------------------------------------------------------
+
+const cjSearchSchema = z.object({
+  keywords: z.string().trim().min(1).max(200),
+  page: z.number().int().min(1).max(1000).default(1),
+});
+
+dropshippingRoutes.post('/cj/search', validate({ body: cjSearchSchema }), async (req, res, next) => {
+  try {
+    res.json(await cjClient.searchProducts(req.body.keywords, req.body.page));
+  } catch (err) {
+    next(err);
+  }
+});
+
+const cjFreightSchema = z.object({
+  vid: z.string().min(1),
+  quantity: z.number().int().min(1).max(999).default(1),
+  zip: z.string().trim().min(8).max(9).optional(),
+  fromCountryCode: z.string().trim().length(2).optional(),
+});
+
+dropshippingRoutes.post('/cj/freight', validate({ body: cjFreightSchema }), async (req, res, next) => {
+  try {
+    const options = await cjClient.getFreightOptions({
+      lines: [{ vid: req.body.vid, quantity: req.body.quantity }],
+      ...(req.body.fromCountryCode ? { fromCountryCode: req.body.fromCountryCode } : {}),
+      ...(req.body.zip ? { zip: req.body.zip } : {}),
+    });
+    res.json({ options, best: cjClient.pickBestFreightOption(options) ?? null });
+  } catch (err) {
+    next(err);
+  }
+});
+
+const importCJSchema = z.object({
+  cjProductId: z.string().min(1),
+  categoryId: z.string().min(1),
+  markupPercent: z.number().min(0).max(1000).default(100),
+  titleOverride: z.string().min(3).max(140).optional(),
+  publish: z.boolean().default(false),
+});
+
+dropshippingRoutes.post('/cj/import', validate({ body: importCJSchema }), async (req, res, next) => {
+  try {
+    res.status(201).json(await dropshippingService.importCJProduct(req.body));
+  } catch (err) {
+    next(err);
+  }
+});
+
+dropshippingRoutes.post('/cj/sync/:productId', async (req, res, next) => {
+  try {
+    res.json(await dropshippingService.syncCJStock(req.params.productId));
+  } catch (err) {
+    next(err);
+  }
+});
+
+dropshippingRoutes.post('/cj/fulfill/:orderId', async (req, res, next) => {
+  try {
+    res.json(await dropshippingService.fulfillCJOrder(req.params.orderId));
+  } catch (err) {
+    next(err);
+  }
+});
+
+dropshippingRoutes.post('/cj/tracking/:dropshipOrderId/sync', async (req, res, next) => {
+  try {
+    res.json(await dropshippingService.syncCJTracking(req.params.dropshipOrderId));
+  } catch (err) {
+    next(err);
+  }
+});
+
+dropshippingRoutes.get('/cj/orders', async (req, res, next) => {
+  try {
+    const pageNum = Math.max(1, Number(req.query.pageNum ?? 1) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize ?? 10) || 10));
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    res.json(await cjClient.listOrders(pageNum, pageSize, status));
   } catch (err) {
     next(err);
   }

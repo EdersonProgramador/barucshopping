@@ -29,16 +29,17 @@ export const DROPI_TASK_STATUSES = ['AWAITING_PAYMENT', 'PROCESSING'] as const;
 
 /**
  * Item de dropshipping manual (Dropi): produto com dropship habilitado e
- * SEM id de AliExpress nem de Dropify. Hoje a Dropi é a única fonte manual
- * da loja — produtos de estoque próprio têm dropshipEnabled=false.
+ * SEM id de AliExpress, de Dropify nem de CJ. Hoje a Dropi é a única fonte
+ * manual da loja — produtos de estoque próprio têm dropshipEnabled=false.
  */
 function isDropiProduct(product: {
   dropshipEnabled: boolean;
   aliexpressProductId: string | null;
   dropifyProductId: string | null;
+  cjProductId: string | null;
 }): boolean {
   return (
-    product.dropshipEnabled && !product.aliexpressProductId && !product.dropifyProductId
+    product.dropshipEnabled && !product.aliexpressProductId && !product.dropifyProductId && !product.cjProductId
   );
 }
 
@@ -57,6 +58,7 @@ type OrderWithItems = {
       dropshipEnabled: boolean;
       aliexpressProductId: string | null;
       dropifyProductId: string | null;
+      cjProductId: string | null;
     } | null;
   }>;
 };

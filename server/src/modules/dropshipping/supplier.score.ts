@@ -13,7 +13,10 @@
  *
  * Hard rejects (score forced to 0, do not import):
  *   - positive feedback < 90%
- *   - store younger than 6 months AND fewer than 100 orders
+ *   - store KNOWN to be younger than 6 months AND fewer than 100 orders
+ *     (unknown store age is NOT treated as "young" — CJ, for example,
+ *     does not report store age; an unknown age only loses the age
+ *     points, it does not trigger the reject by itself)
  *   - no tracking available on the chosen logistics option
  *
  * Recommended threshold for the first import batch: score >= 70 AND no
@@ -54,7 +57,8 @@ export function scoreSupplier(input: SupplierScoreInput): SupplierScore {
     return { score: 0, rejected: true, reasons: ['Avaliação positiva abaixo de 90%'] };
   }
   if (
-    (input.storeAgeYears ?? 0) < 0.5 &&
+    input.storeAgeYears != null &&
+    input.storeAgeYears < 0.5 &&
     (input.ordersCount ?? 0) < 100
   ) {
     return { score: 0, rejected: true, reasons: ['Loja com menos de 6 meses e menos de 100 pedidos'] };
