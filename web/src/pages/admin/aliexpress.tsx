@@ -641,7 +641,10 @@ export default function AdminAliExpressPage() {
                             <ul className="space-y-1 text-sm">
                               {preview.logistics.map((option) => (
                                 <li key={option.serviceName} className="text-muted-foreground">
-                                  {option.serviceName}: {option.deliveryDaysMin}–{option.deliveryDaysMax} dias
+                                  {option.serviceName}:{' '}
+                                  {option.deliveryDaysMin === 0 && option.deliveryDaysMax === 0
+                                    ? 'prazo não informado'
+                                    : `${option.deliveryDaysMin}–${option.deliveryDaysMax} dias`}
                                   {' · '}frete {option.freightCents === 0 ? 'grátis' : formatPrice(option.freightCents)}
                                 </li>
                               ))}
