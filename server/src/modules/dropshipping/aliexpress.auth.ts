@@ -87,7 +87,7 @@ export async function exchangeCodeForToken(code: string): Promise<AliExpressToke
   if (!appKey || !appSecret) {
     throw new ApiError(
       503,
-      'Integração AliExpress não configurada: defina ALIEXPRESS_APP_KEY e ALIEXPRESS_APP_SECRET nas variáveis de ambiente do Render.',
+      'Integração AliExpress não configurada: defina ALIEXPRESS_APP_KEY e ALIEXPRESS_APP_SECRET nas variáveis de ambiente da Vercel.',
     );
   }
 

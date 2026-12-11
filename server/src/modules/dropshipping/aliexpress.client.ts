@@ -114,7 +114,7 @@ function assertConfigured(): void {
   if (!isAliExpressConfigured()) {
     throw new ApiError(
       503,
-      'Integração AliExpress não configurada: defina ALIEXPRESS_APP_KEY e ALIEXPRESS_APP_SECRET nas variáveis de ambiente do Render (veja server/src/modules/dropshipping/README.md).',
+      'Integração AliExpress não configurada: defina ALIEXPRESS_APP_KEY e ALIEXPRESS_APP_SECRET nas variáveis de ambiente da Vercel (veja server/src/modules/dropshipping/README.md).',
     );
   }
 }
