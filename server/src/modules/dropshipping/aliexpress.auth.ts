@@ -20,22 +20,25 @@ import { ApiError } from '../../utils/api-error';
  *   4. The stored token is then used as the `session` for ds.* API calls
  *      (see aliexpress.client.ts). It is NEVER logged or returned by an API.
  *
- * Token endpoints — VERIFIED 10/12/2026 against the official Open Platform
- * authorization guide and a live-tested implementation guide for the
- * Singapore gateway:
+ * Token endpoints — the URL is confirmed live (the platform answers there):
  *   POST https://api-sg.aliexpress.com/rest/auth/token/create   (code -> tokens)
  *   POST https://api-sg.aliexpress.com/rest/auth/token/refresh (refresh_token -> tokens)
- * Form params: app_key, sign_method=sha256, timestamp (ms), code|refresh_token,
- * sign. Signature: UPPERCASE(HEX(HMAC-SHA256(app_secret,
- *   <path> + sorted(name+value pairs, `sign` excluded, empty values omitted)))).
- * The app secret only signs the request — it is never sent as a parameter.
+ * Success response: top-level access_token/refresh_token/expires_in/
+ * refresh_expires_in/seller_id/user_id plus code "0". Online apps:
+ * access_token 30 days, refresh_token 180 days.
+ * The signature scheme is NOT settled: the official TOP guide mandates
+ * MD5/HMAC-MD5 (32 hex chars, sign_method md5/hmac), an implementation
+ * guide for the Singapore gateway claims HMAC-SHA256 with a path prefix,
+ * and the authorization guide's own sample shows a plain JSON body
+ * {app_key, app_secret, code}. Live evidence 10/12/2026: HMAC-SHA256 with
+ * path prefix was REJECTED with IncompleteSignature ("does not conform to
+ * platform standards"), so callTokenEndpoint() now tries schemes in order
+ * (TOP MD5, TOP HMAC-MD5, plain JSON, HMAC-SHA256) and logs which one
+ * worked. Do not "simplify" it back to a single scheme without live proof.
  * The old TOP OAuth endpoint (https://oauth.aliexpress.com/token with
  * grant_type/client_id/client_secret) does NOT work for this app: the live
  * authorization uses api-sg, and oauth.aliexpress.com answered
  * "param-appkey.not.exists" for it. Do not revert to it.
- * Success response: top-level access_token/refresh_token/expires_in/
- * refresh_expires_in/seller_id/user_id plus code "0". Online apps:
- * access_token 30 days, refresh_token 180 days.
  *
  * TODO (security): encrypt accessToken/refreshToken at rest before going
  * live (see the TODO on the AliExpressAuth model in schema.prisma).
@@ -90,20 +93,126 @@ export interface AliExpressTokenResponse {
   code?: string | number; // "0" on success
 }
 
+/** Sorted (name+value) pairs, `sign` excluded, empty values omitted. */
+function sortedPairs(params: Record<string, string>): string {
+  return Object.keys(params)
+    .filter((k) => k !== 'sign' && params[k] !== '')
+    .sort()
+    .map((k) => `${k}${params[k]}`)
+    .join('');
+}
+
+function md5Hex(input: string): string {
+  return crypto.createHash('md5').update(input, 'utf8').digest('hex').toUpperCase();
+}
+
+function hmacMd5Hex(secret: string, message: string): string {
+  return crypto.createHmac('md5', secret).update(message, 'utf8').digest('hex').toUpperCase();
+}
+
+/** TOP timestamp: "yyyy-MM-dd HH:mm:ss" in GMT+8 (server allows ±10 min). */
+function gmt8Timestamp(): string {
+  const d = new Date(Date.now() + 8 * 60 * 60 * 1000);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}:${p(d.getUTCSeconds())}`;
+}
+
 /**
- * Signs a token-endpoint request: HMAC-SHA256 over the path prefix plus the
- * sorted (name+value) pairs, `sign` itself excluded, empty values omitted.
- * Uppercase hex, per the Singapore-gateway convention.
+ * Signs a token-endpoint request (Singapore-gateway variant): HMAC-SHA256
+ * over the path prefix plus the sorted (name+value) pairs. Uppercase hex.
  */
 function signTokenRequest(appSecret: string, path: string, params: Record<string, string>): string {
-  const keys = Object.keys(params)
-    .filter((k) => k !== 'sign' && params[k] !== '')
-    .sort();
-  const message = path + keys.map((k) => `${k}${params[k]}`).join('');
+  const message = path + sortedPairs(params);
   return crypto.createHmac('sha256', appSecret).update(message, 'utf8').digest('hex').toUpperCase();
 }
 
-/** Calls a token endpoint (create/refresh). Throws ApiError on failure. */
+/**
+ * Signature schemes tried (in order) when exchanging a code / refreshing.
+ * The platform's documented scheme is ambiguous — the official TOP guide
+ * mandates MD5/HMAC-MD5 (32 hex chars, sign_method md5/hmac), while an
+ * implementation guide for the Singapore gateway claims HMAC-SHA256 with a
+ * path prefix, and the authorization guide's own sample shows a plain JSON
+ * body {app_key, app_secret, code}. Live evidence 10/12/2026: HMAC-SHA256
+ * with path prefix was rejected with IncompleteSignature ("does not conform
+ * to platform standards"), so TOP MD5 goes first. A failed attempt with a
+ * signature error does not consume the authorization code (the gateway
+ * rejects it before the OAuth logic), so the next scheme retries the same
+ * code; any non-signature error stops the chain immediately.
+ */
+type TokenScheme = 'top-md5' | 'top-hmac' | 'plain-json' | 'hmac-sha256-path';
+
+interface TokenAttempt {
+  ok: boolean;
+  tokens?: AliExpressTokenResponse;
+  signatureError?: boolean;
+  detail?: string;
+}
+
+/** One exchange attempt with a single signature scheme. Never logs secrets or the code. */
+async function attemptTokenExchange(
+  scheme: TokenScheme,
+  path: string,
+  field: 'code' | 'refresh_token',
+  value: string,
+): Promise<TokenAttempt> {
+  const appKey = env.ALIEXPRESS_APP_KEY as string;
+  const appSecret = env.ALIEXPRESS_APP_SECRET as string;
+
+  let headers: Record<string, string>;
+  let body: string;
+  if (scheme === 'plain-json') {
+    // Official authorization guide's sample body (no signature).
+    headers = { 'Content-Type': 'application/json' };
+    body = JSON.stringify({ app_key: appKey, app_secret: appSecret, [field]: value });
+  } else {
+    const params: Record<string, string> = { app_key: appKey, [field]: value };
+    if (scheme === 'top-md5' || scheme === 'top-hmac') {
+      params.timestamp = gmt8Timestamp();
+      params.format = 'json';
+      params.v = '2.0';
+      params.sign_method = scheme === 'top-md5' ? 'md5' : 'hmac';
+      params.sign =
+        scheme === 'top-md5'
+          ? md5Hex(`${appSecret}${sortedPairs(params)}${appSecret}`)
+          : hmacMd5Hex(appSecret, sortedPairs(params));
+    } else {
+      params.sign_method = 'sha256';
+      params.timestamp = String(Date.now());
+      params.sign = signTokenRequest(appSecret, path, params);
+    }
+    headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
+    body = new URLSearchParams(params).toString();
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(`${TOKEN_BASE}${path}`, { method: 'POST', headers, body });
+  } catch (err) {
+    return { ok: false, signatureError: false, detail: `Falha de rede: ${(err as Error).message}` };
+  }
+  if (!res.ok) {
+    return { ok: false, signatureError: false, detail: `HTTP ${res.status}` };
+  }
+  const json = (await res.json()) as Record<string, unknown>;
+  if (typeof json.access_token === 'string' && json.access_token) {
+    return { ok: true, tokens: json as unknown as AliExpressTokenResponse };
+  }
+  // Error payload only — never includes the code or any secret.
+  const errResp = json.error_response as Record<string, unknown> | undefined;
+  const detail =
+    (typeof json.msg === 'string' && json.msg) ||
+    (typeof json.message === 'string' && json.message) ||
+    (typeof json.error_description === 'string' && json.error_description) ||
+    (typeof json.error === 'string' && json.error) ||
+    (errResp && typeof errResp.msg === 'string' && errResp.msg) ||
+    (errResp && typeof errResp.code === 'string' && errResp.code) ||
+    'resposta inesperada';
+  const code = json.code !== undefined ? ` (code ${String(json.code)})` : '';
+  const signatureError = /signature/i.test(detail) || /signature/i.test(code);
+  return { ok: false, signatureError, detail: `${detail}${code}` };
+}
+
+/** Calls a token endpoint (create/refresh), trying signature schemes in order. Throws ApiError on failure. */
 async function callTokenEndpoint(
   path: string,
   field: 'code' | 'refresh_token',
@@ -118,43 +227,20 @@ async function callTokenEndpoint(
     );
   }
 
-  const params: Record<string, string> = {
-    app_key: appKey,
-    sign_method: 'sha256',
-    timestamp: String(Date.now()),
-    [field]: value,
-  };
-  params.sign = signTokenRequest(appSecret, path, params);
-
-  let res: Response;
-  try {
-    res = await fetch(`${TOKEN_BASE}${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams(params),
-    });
-  } catch (err) {
-    throw new ApiError(502, `Falha de rede ao trocar código AliExpress: ${(err as Error).message}`);
+  const schemes: TokenScheme[] = ['top-md5', 'top-hmac', 'plain-json', 'hmac-sha256-path'];
+  let lastDetail = 'resposta inesperada';
+  for (const scheme of schemes) {
+    const attempt = await attemptTokenExchange(scheme, path, field, value);
+    if (attempt.ok && attempt.tokens) {
+      if (scheme !== 'top-md5') console.log(`[aliexpress/auth] token ${path} via ${scheme}`);
+      return attempt.tokens;
+    }
+    lastDetail = attempt.detail ?? lastDetail;
+    // Safe to log: scheme name + platform error text only (no secrets, no code).
+    console.log(`[aliexpress/auth] token ${path} via ${scheme} falhou: ${lastDetail}`);
+    if (!attempt.signatureError) break; // code/credential problem — other schemes won't help
   }
-  if (!res.ok) {
-    throw new ApiError(502, `AliExpress recusou a troca de código (HTTP ${res.status})`);
-  }
-  const json = (await res.json()) as Record<string, unknown>;
-  if (typeof json.access_token !== 'string' || !json.access_token) {
-    // Error payload only — never includes the code or any secret.
-    const errResp = json.error_response as Record<string, unknown> | undefined;
-    const detail =
-      (typeof json.msg === 'string' && json.msg) ||
-      (typeof json.message === 'string' && json.message) ||
-      (typeof json.error_description === 'string' && json.error_description) ||
-      (typeof json.error === 'string' && json.error) ||
-      (errResp && typeof errResp.msg === 'string' && errResp.msg) ||
-      (errResp && typeof errResp.code === 'string' && errResp.code) ||
-      'resposta inesperada';
-    const code = json.code !== undefined ? ` (code ${String(json.code)})` : '';
-    throw new ApiError(502, `AliExpress não retornou access_token: ${detail}${code}`);
-  }
-  return json as unknown as AliExpressTokenResponse;
+  throw new ApiError(502, `AliExpress não retornou access_token: ${lastDetail}`);
 }
 
 /** Exchanges an authorization code for tokens. Throws ApiError on failure. */
