@@ -207,6 +207,75 @@ export const dropshippingService = {
     };
   },
 
+  /**
+   * Seller evaluation BEFORE importing: fetches the full product, quotes
+   * freight to Brazil and scores the supplier — exactly the evaluation the
+   * import runs — but writes nothing to the database and creates no product.
+   * Used by the AliExpress search page ("Avaliar vendedor") so the admin
+   * can compare suppliers before choosing what to import.
+   */
+  async previewAliExpressProduct(aliexpressProductId: string) {
+    const aeProduct: AliExpressProduct = await aliexpressClient.getProduct(aliexpressProductId);
+    if (aeProduct.skus.length === 0) {
+      throw ApiError.badRequest('Produto do AliExpress sem variações (SKU) — não é possível avaliar');
+    }
+
+    let logistics: Awaited<ReturnType<typeof aliexpressClient.getLogisticsOptions>> = [];
+    try {
+      logistics = await aliexpressClient.getLogisticsOptions(
+        aliexpressProductId,
+        aeProduct.skus[0].skuId,
+        'BR',
+      );
+    } catch (err) {
+      console.warn(
+        '[aliexpress/freight] cotação falhou (prévia)',
+        err instanceof Error ? `${err.name}: ${err.message}`.slice(0, 300) : String(err).slice(0, 300),
+      );
+      logistics = [];
+    }
+    const fastest = logistics.length > 0 ? [...logistics].sort((a, b) => a.deliveryDaysMax - b.deliveryDaysMax)[0] : undefined;
+
+    const score = scoreSupplier({
+      positiveFeedbackRate: aeProduct.positiveFeedbackRate,
+      storeAgeYears: aeProduct.storeAgeYears,
+      ordersCount: aeProduct.ordersCount,
+      shipsFrom: aeProduct.shipsFrom,
+      isChoice: aeProduct.isChoice,
+      deliveryDaysMax: fastest?.deliveryDaysMax,
+      trackingAvailable: fastest?.trackingAvailable,
+    });
+
+    const warnings: string[] = [];
+    if (score.rejected) {
+      warnings.push(`Fornecedor reprovado na avaliação: ${score.reasons.join('; ')}`);
+    } else if (score.score < 70) {
+      warnings.push(`Score do fornecedor ${score.score} (abaixo do recomendado 70): ${score.reasons.join('; ')}`);
+    }
+    if (logistics.length === 0) {
+      warnings.push('Frete não cotado para o Brasil — confirme o prazo e o custo de envio antes de importar.');
+    }
+
+    return {
+      product: {
+        id: aeProduct.productId,
+        title: aeProduct.title,
+        image: aeProduct.images[0] ?? null,
+        costCents: aeProduct.priceCents,
+        stock: aeProduct.stock,
+        storeId: aeProduct.storeId,
+        storeName: aeProduct.storeName,
+        shipsFrom: aeProduct.shipsFrom ?? null,
+        isChoice: aeProduct.isChoice,
+        positiveFeedbackRate: aeProduct.positiveFeedbackRate ?? null,
+        ordersCount: aeProduct.ordersCount ?? null,
+      },
+      supplierScore: score,
+      logistics,
+      warning: warnings.length > 0 ? warnings.join(' ') : null,
+    };
+  },
+
   /** Re-reads supplier stock/price for one imported product and updates it locally. */
   async syncStock(productId: string) {
     const product = await prisma.product.findUnique({ where: { id: productId } });

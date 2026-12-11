@@ -143,11 +143,77 @@ export const adminService = {
     return data;
   },
 
-  async aliexpressSearch(keywords: string, page = 1) {
-    const { data } = await api.post<unknown>('/admin/dropshipping/aliexpress/search', {
+  async aliexpressSearch(keywords: string, page = 1, categoryId?: string) {
+    const { data } = await api.post<{
+      products: Array<{
+        id: string;
+        title: string;
+        price?: string;
+        image?: string;
+        orders?: string;
+        rating?: string;
+        categoryId?: string;
+        categoryName?: string | null;
+      }> | null;
+      totalCount: number | null;
+      raw: unknown;
+    }>('/admin/dropshipping/aliexpress/search', {
       keywords,
       page,
+      ...(categoryId ? { categoryId } : {}),
     });
+    return data;
+  },
+
+  /** Árvore de categorias do AliExpress para o filtro da busca. */
+  async aliexpressCategories() {
+    const { data } = await api.get<{
+      categories: Array<{
+        id: string;
+        name: string;
+        level: number;
+        isLeaf: boolean;
+        children: Array<{
+          id: string;
+          name: string;
+          level: number;
+          isLeaf: boolean;
+          children: unknown[];
+        }>;
+      }>;
+      unavailable: boolean;
+    }>('/admin/dropshipping/aliexpress/categories');
+    return data;
+  },
+
+  /**
+   * Avaliação do vendedor antes de importar: dados da loja, score do
+   * fornecedor e frete — sem criar produto. Nada é publicado por aqui.
+   */
+  async aliexpressPreview(productId: string) {
+    const { data } = await api.get<{
+      product: {
+        id: string;
+        title: string;
+        image: string | null;
+        costCents: number;
+        stock: number;
+        storeId: string;
+        storeName: string;
+        shipsFrom: string | null;
+        isChoice: boolean;
+        positiveFeedbackRate: number | null;
+        ordersCount: number | null;
+      };
+      supplierScore: { score: number; rejected: boolean; reasons: string[] };
+      logistics: Array<{
+        serviceName: string;
+        deliveryDaysMin: number;
+        deliveryDaysMax: number;
+        freightCents: number;
+      }>;
+      warning: string | null;
+    }>(`/admin/dropshipping/aliexpress/product/${encodeURIComponent(productId)}/preview`);
     return data;
   },
 

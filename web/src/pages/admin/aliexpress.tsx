@@ -23,7 +23,21 @@ type AliProduct = {
   image?: string;
   orders?: string;
   rating?: string;
+  /** Categoria do produto no AliExpress (id numérico). */
+  categoryId?: string;
+  /** Nome da categoria em português, quando resolvido pelo servidor. */
+  categoryName?: string | null;
 };
+
+type AliCategoryNode = {
+  id: string;
+  name: string;
+  level: number;
+  isLeaf: boolean;
+  children: AliCategoryNode[];
+};
+
+type AliPreviewResult = Awaited<ReturnType<typeof adminService.aliexpressPreview>>;
 
 type AliImportResult = {
   product: { id: string; title: string };
@@ -42,85 +56,6 @@ function formatOrders(value: string): string {
 function ScoreBadge({ score }: { score: number }) {
   const variant = score >= 70 ? 'success' : score >= 40 ? 'warning' : 'danger';
   return <Badge variant={variant}>Score do fornecedor: {score}/100</Badge>;
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : null;
-}
-
-function pickString(obj: Record<string, unknown>, keys: string[]): string | undefined {
-  for (const key of keys) {
-    const value = obj[key];
-    if (typeof value === 'string' && value.trim()) return value;
-    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
-  }
-  return undefined;
-}
-
-/**
- * Extrai os produtos do payload bruto de aliexpress.ds.text.search (docs
- * oficiais, AE-Dropshipper; formato real verificado ao vivo): envelope
- * aliexpress_ds_text_search_response { code, data: { totalCount, products:
- * { selection_search_product: [{ itemId, title, itemMainPic, salePrice,
- * salePriceCurrency, salePriceFormat, orders, evaluateRate, ... }] } } }.
- * Os produtos vêm aninhados em products.selection_search_product (array
- * dentro do objeto products), não como array direto — e pode haver também
- * recommend_search_product. Devolve null quando não reconhece a estrutura
- * (a tela mostra o JSON bruto) e lista vazia quando reconhece a estrutura
- * mas não há produtos. itemId é o identificador do produto (não há
- * "product_id" na busca).
- */
-function extractProducts(raw: unknown): AliProduct[] | null {
-  const root = asRecord(raw);
-  if (!root) return null;
-  const envelope = asRecord(root.aliexpress_ds_text_search_response);
-  const result = envelope ?? asRecord(root.result) ?? root;
-  const data = asRecord(result.data) ?? result;
-  const productsObj = data.products;
-  let list: unknown;
-  if (Array.isArray(productsObj)) {
-    list = productsObj;
-  } else {
-    const obj = asRecord(productsObj);
-    list =
-      obj?.selection_search_product ??
-      obj?.recommend_search_product ??
-      (obj ? Object.values(obj).find((v) => Array.isArray(v)) : undefined);
-  }
-  if (!Array.isArray(list)) return null;
-  return list
-    .map((item) => asRecord(item))
-    .filter((item): item is Record<string, unknown> => item !== null)
-    .map((item): AliProduct | null => {
-      const id = pickString(item, ['itemId', 'item_id', 'product_id', 'productId', 'id']);
-      const title = pickString(item, ['title', 'subject', 'product_title', 'productTitle']);
-      if (!id || !title) return null;
-      const priceFormat = pickString(item, ['salePriceFormat', 'sale_price_format']);
-      const priceValue = pickString(item, ['salePrice', 'sale_price', 'price', 'targetSalePrice']);
-      const priceCurrency = pickString(item, ['salePriceCurrency', 'sale_price_currency']);
-      const product: AliProduct = {
-        id,
-        title,
-        price: priceFormat ?? (priceValue ? `${priceValue}${priceCurrency ? ` ${priceCurrency}` : ''}` : undefined),
-        image: pickString(item, ['itemMainPic', 'item_main_pic', 'product_main_image_url', 'image', 'main_image']),
-        orders: pickString(item, ['orders', 'ordersCount', 'orders_count']),
-        rating: pickString(item, ['evaluateRate', 'evaluate_rate', 'score']),
-      };
-      return product;
-    })
-    .filter((item): item is AliProduct => item !== null);
-}
-
-function extractTotalCount(raw: unknown): number | null {
-  const root = asRecord(raw);
-  if (!root) return null;
-  const envelope = asRecord(root.aliexpress_ds_text_search_response);
-  const result = envelope ?? asRecord(root.result) ?? root;
-  const data = asRecord(result.data);
-  const total = data?.totalCount;
-  return typeof total === 'number' ? total : null;
 }
 
 /** Mensagens claras para os erros que a tela do AliExpress pode devolver. */
@@ -144,12 +79,20 @@ export default function AdminAliExpressPage() {
   const [searched, setSearched] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
 
+  // Filtro por categoria do AliExpress (nível 1 e 2 da árvore oficial).
+  const [categoryL1, setCategoryL1] = useState('');
+  const [categoryL2, setCategoryL2] = useState('');
+
   // Produto com o formulário de importação aberto.
   const [importing, setImporting] = useState<AliProduct | null>(null);
   const [categoryId, setCategoryId] = useState('');
   const [markup, setMarkup] = useState('100');
   const [titleOverride, setTitleOverride] = useState('');
   const [importResult, setImportResult] = useState<AliImportResult | null>(null);
+
+  // Avaliação do vendedor antes de importar (prévia sem criar produto).
+  const [previewingId, setPreviewingId] = useState<string | null>(null);
+  const [preview, setPreview] = useState<AliPreviewResult | null>(null);
 
   const { data: authStatus, isLoading: authLoading } = useQuery({
     queryKey: ['aliexpress-auth-status'],
@@ -161,17 +104,39 @@ export default function AdminAliExpressPage() {
     queryFn: () => productService.categories(),
   });
 
+  const { data: aliCategories } = useQuery({
+    queryKey: ['aliexpress-categories'],
+    queryFn: () => adminService.aliexpressCategories(),
+    staleTime: 1000 * 60 * 60,
+  });
+
   const search = useMutation({
-    mutationFn: (page: number) => adminService.aliexpressSearch(keywords.trim(), page),
+    mutationFn: (page: number) =>
+      adminService.aliexpressSearch(keywords.trim(), page, categoryL2 || categoryL1 || undefined),
     onSuccess: (data) => {
-      setRaw(data);
-      setProducts(extractProducts(data));
-      setTotalCount(extractTotalCount(data));
+      setRaw(data.raw);
+      setProducts(data.products);
+      setTotalCount(data.totalCount);
       setSearched(true);
       setLastError(null);
+      setPreview(null);
+      setPreviewingId(null);
     },
     onError: (error) => {
       setLastError(aliErrorMessage(error));
+      toast.error(aliErrorMessage(error));
+    },
+  });
+
+  const previewProduct = useMutation({
+    mutationFn: (productId: string) => adminService.aliexpressPreview(productId),
+    onSuccess: (data, productId) => {
+      setPreview(data);
+      setPreviewingId(productId);
+    },
+    onError: (error) => {
+      setPreview(null);
+      setPreviewingId(null);
       toast.error(aliErrorMessage(error));
     },
   });
@@ -234,9 +199,11 @@ export default function AdminAliExpressPage() {
         <h1 className="font-display text-2xl font-bold">AliExpress Dropshipping</h1>
         <p className="max-w-2xl text-sm text-muted-foreground">
           Fonte internacional da loja. Busque produtos no catálogo de dropshipping do
-          AliExpress com o token da conta autorizada e importe como inativo para
-          revisar. O produto nasce inativo e só vai para a loja depois de revisado —
-          nada é publicado por esta tela e nenhum pedido é criado aqui.
+          AliExpress com o token da conta autorizada: cada resultado mostra a
+          categoria do produto e permite avaliar o vendedor (loja, avaliação,
+          frete e score) antes de importar. O produto nasce inativo e só vai para
+          a loja depois de revisado — nada é publicado por esta tela e nenhum
+          pedido é criado aqui.
         </p>
         <div className="mt-3 flex items-center gap-2">
           {authLoading ? (
@@ -292,6 +259,45 @@ export default function AdminAliExpressPage() {
                 hint="Palavra-chave em inglês, como no painel do AliExpress."
               />
             </div>
+            {!aliCategories?.unavailable && (aliCategories?.categories?.length ?? 0) > 0 && (
+              <>
+                <div className="min-w-48 flex-1">
+                  <Select
+                    label="Categoria"
+                    value={categoryL1}
+                    onChange={(e) => {
+                      setCategoryL1(e.target.value);
+                      setCategoryL2('');
+                    }}
+                  >
+                    <option value="">Todas as categorias</option>
+                    {(aliCategories?.categories ?? []).map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {category.name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                {categoryL1 && (
+                  <div className="min-w-48 flex-1">
+                    <Select
+                      label="Subcategoria"
+                      value={categoryL2}
+                      onChange={(e) => setCategoryL2(e.target.value)}
+                    >
+                      <option value="">Todas as subcategorias</option>
+                      {(aliCategories?.categories ?? [])
+                        .find((c) => c.id === categoryL1)
+                        ?.children.map((child) => (
+                          <option key={child.id} value={child.id}>
+                            {child.name}
+                          </option>
+                        ))}
+                    </Select>
+                  </div>
+                )}
+              </>
+            )}
             <Button type="submit" isLoading={search.isPending}>
               <Search className="h-4 w-4" aria-hidden />
               Buscar
@@ -358,12 +364,37 @@ export default function AdminAliExpressPage() {
                           </>
                         ) : null}
                       </p>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        Categoria:{' '}
+                        <span className="font-medium text-foreground">
+                          {product.categoryName ?? (product.categoryId ? `AliExpress ${product.categoryId}` : 'não informada')}
+                        </span>
+                      </p>
                       <p className="font-mono text-xs text-muted-foreground">ID: {product.id}</p>
 
                       <div className="mt-3 flex flex-wrap gap-2">
                         <Button type="button" size="sm" variant="outline" onClick={() => copyId(product.id)}>
                           <Copy className="h-4 w-4" aria-hidden />
                           Copiar ID
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          isLoading={previewProduct.isPending && previewingId === product.id}
+                          onClick={() => {
+                            if (previewingId === product.id) {
+                              setPreviewingId(null);
+                              setPreview(null);
+                            } else {
+                              setPreview(null);
+                              setPreviewingId(product.id);
+                              previewProduct.mutate(product.id);
+                            }
+                          }}
+                        >
+                          <Search className="h-4 w-4" aria-hidden />
+                          {previewingId === product.id ? 'Fechar avaliação' : 'Avaliar vendedor'}
                         </Button>
                         <Button
                           size="sm"
@@ -377,6 +408,53 @@ export default function AdminAliExpressPage() {
                           {isImporting ? 'Fechar importação' : 'Importar'}
                         </Button>
                       </div>
+
+                      {previewingId === product.id && preview && (
+                        <div className="mt-4 space-y-3 rounded-xl border border-border bg-muted/30 p-4">
+                          <p className="text-sm font-medium">
+                            Vendedor: {preview.product.storeName || 'Loja sem nome'}
+                            {preview.product.shipsFrom ? ` · envia de ${preview.product.shipsFrom}` : ''}
+                            {preview.product.isChoice ? ' · Choice' : ''}
+                          </p>
+                          <p className="text-sm text-muted-foreground">
+                            {preview.product.positiveFeedbackRate != null ? (
+                              <>Avaliação positiva: <span className="tabular-nums">{preview.product.positiveFeedbackRate}%</span></>
+                            ) : (
+                              'Avaliação positiva não informada'
+                            )}
+                            {preview.product.ordersCount != null ? (
+                              <> · Pedidos: <span className="tabular-nums">{new Intl.NumberFormat('pt-BR').format(preview.product.ordersCount)}</span></>
+                            ) : null}
+                            {' · '}Custo: <span className="font-semibold text-foreground">{formatPrice(preview.product.costCents)}</span>
+                            {' · '}Estoque: <span className="tabular-nums">{preview.product.stock}</span>
+                          </p>
+                          <p>
+                            <ScoreBadge score={preview.supplierScore.score} />
+                          </p>
+                          {preview.supplierScore.reasons.length > 0 && (
+                            <p className="text-sm text-muted-foreground">
+                              {preview.supplierScore.reasons.join('; ')}
+                            </p>
+                          )}
+                          {preview.logistics.length > 0 ? (
+                            <ul className="space-y-1 text-sm">
+                              {preview.logistics.map((option) => (
+                                <li key={option.serviceName} className="text-muted-foreground">
+                                  {option.serviceName}: {option.deliveryDaysMin}–{option.deliveryDaysMax} dias
+                                  {' · '}frete {option.freightCents === 0 ? 'grátis' : formatPrice(option.freightCents)}
+                                </li>
+                              ))}
+                            </ul>
+                          ) : (
+                            <p className="text-sm text-muted-foreground">Frete não cotado para o Brasil.</p>
+                          )}
+                          {preview.warning && (
+                            <p className="rounded-xl bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
+                              {preview.warning}
+                            </p>
+                          )}
+                        </div>
+                      )}
 
                       {isImporting && (
                         <form
