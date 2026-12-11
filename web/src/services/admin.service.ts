@@ -150,4 +150,28 @@ export const adminService = {
     });
     return data;
   },
+
+  /**
+   * Importa um produto AliExpress sempre como INATIVO (publish: false) para
+   * revisão. Nada é publicado por esta chamada.
+   */
+  async aliexpressImport(input: {
+    aliexpressProductId: string;
+    categoryId: string;
+    markupPercent: number;
+    titleOverride?: string;
+  }) {
+    const { data } = await api.post<{
+      product: { id: string; title: string };
+      supplierScore: { score: number; rejected: boolean; reasons: string[] };
+      costCents: number;
+      sellingPriceCents: number;
+      marginCents: number;
+      warning: string | null;
+    }>('/admin/dropshipping/import', {
+      ...input,
+      publish: false,
+    });
+    return data;
+  },
 };

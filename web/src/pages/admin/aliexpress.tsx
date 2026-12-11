@@ -1,16 +1,20 @@
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import axios from 'axios';
-import { AlertTriangle, Copy, Package, Search, X } from 'lucide-react';
+import { AlertTriangle, Copy, Download, Package, Search, X } from 'lucide-react';
 import { adminService } from '@/services/admin.service';
+import { productService } from '@/services/product.service';
 import { toast } from '@/stores/toast-store';
 import { getApiErrorMessage } from '@/lib/api';
+import { formatPrice } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { EmptyState } from '@/components/ui/empty-state';
 import { Input } from '@/components/ui/input';
+import { Select } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import Link from '@/components/common/link';
 
 type AliProduct = {
   id: string;
@@ -20,6 +24,25 @@ type AliProduct = {
   orders?: string;
   rating?: string;
 };
+
+type AliImportResult = {
+  product: { id: string; title: string };
+  supplierScore: { score: number; rejected: boolean; reasons: string[] };
+  costCents: number;
+  sellingPriceCents: number;
+  marginCents: number;
+  warning: string | null;
+};
+
+function formatOrders(value: string): string {
+  const n = Number(value);
+  return Number.isFinite(n) ? new Intl.NumberFormat('pt-BR').format(n) : value;
+}
+
+function ScoreBadge({ score }: { score: number }) {
+  const variant = score >= 70 ? 'success' : score >= 40 ? 'warning' : 'danger';
+  return <Badge variant={variant}>Score do fornecedor: {score}/100</Badge>;
+}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -90,6 +113,16 @@ function extractProducts(raw: unknown): AliProduct[] | null {
     .filter((item): item is AliProduct => item !== null);
 }
 
+function extractTotalCount(raw: unknown): number | null {
+  const root = asRecord(raw);
+  if (!root) return null;
+  const envelope = asRecord(root.aliexpress_ds_text_search_response);
+  const result = envelope ?? asRecord(root.result) ?? root;
+  const data = asRecord(result.data);
+  const total = data?.totalCount;
+  return typeof total === 'number' ? total : null;
+}
+
 /** Mensagens claras para os erros que a tela do AliExpress pode devolver. */
 function aliErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
@@ -98,6 +131,7 @@ function aliErrorMessage(error: unknown): string {
       return 'O AliExpress está desligado ou sem credencial: confira ALIEXPRESS_APP_KEY, ALIEXPRESS_APP_SECRET e ALIEXPRESS_DS_ENABLED na Vercel e faça um novo deploy.';
     }
     if (status === 401) return 'Sua sessão expirou — entre novamente no painel.';
+    if (status === 409) return getApiErrorMessage(error);
   }
   return getApiErrorMessage(error);
 }
@@ -105,13 +139,26 @@ function aliErrorMessage(error: unknown): string {
 export default function AdminAliExpressPage() {
   const [keywords, setKeywords] = useState('resistance band set');
   const [products, setProducts] = useState<AliProduct[] | null>(null);
+  const [totalCount, setTotalCount] = useState<number | null>(null);
   const [raw, setRaw] = useState<unknown>(null);
   const [searched, setSearched] = useState(false);
   const [lastError, setLastError] = useState<string | null>(null);
 
+  // Produto com o formulário de importação aberto.
+  const [importing, setImporting] = useState<AliProduct | null>(null);
+  const [categoryId, setCategoryId] = useState('');
+  const [markup, setMarkup] = useState('100');
+  const [titleOverride, setTitleOverride] = useState('');
+  const [importResult, setImportResult] = useState<AliImportResult | null>(null);
+
   const { data: authStatus, isLoading: authLoading } = useQuery({
     queryKey: ['aliexpress-auth-status'],
     queryFn: () => adminService.aliexpressAuthStatus(),
+  });
+
+  const { data: categories } = useQuery({
+    queryKey: ['categories'],
+    queryFn: () => productService.categories(),
   });
 
   const search = useMutation({
@@ -119,8 +166,28 @@ export default function AdminAliExpressPage() {
     onSuccess: (data) => {
       setRaw(data);
       setProducts(extractProducts(data));
+      setTotalCount(extractTotalCount(data));
       setSearched(true);
       setLastError(null);
+    },
+    onError: (error) => {
+      setLastError(aliErrorMessage(error));
+      toast.error(aliErrorMessage(error));
+    },
+  });
+
+  const importProduct = useMutation({
+    mutationFn: (input: {
+      aliexpressProductId: string;
+      categoryId: string;
+      markupPercent: number;
+      titleOverride?: string;
+    }) => adminService.aliexpressImport(input),
+    onSuccess: (data) => {
+      setImportResult(data);
+      setImporting(null);
+      setLastError(null);
+      toast.success('Produto importado como inativo — revise antes de publicar');
     },
     onError: (error) => {
       setLastError(aliErrorMessage(error));
@@ -141,15 +208,35 @@ export default function AdminAliExpressPage() {
     toast.success('ID do produto copiado');
   }
 
+  function handleImportSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!importing) return;
+    if (!categoryId) {
+      toast.error('Escolha a categoria do produto na loja');
+      return;
+    }
+    const markupPercent = Number(markup);
+    if (!Number.isFinite(markupPercent) || markupPercent < 0 || markupPercent > 1000) {
+      toast.error('Markup deve ser um número entre 0 e 1000');
+      return;
+    }
+    importProduct.mutate({
+      aliexpressProductId: importing.id,
+      categoryId,
+      markupPercent,
+      titleOverride: titleOverride.trim() || undefined,
+    });
+  }
+
   return (
     <div className="space-y-6">
       <div>
         <h1 className="font-display text-2xl font-bold">AliExpress Dropshipping</h1>
         <p className="max-w-2xl text-sm text-muted-foreground">
           Fonte internacional da loja. Busque produtos no catálogo de dropshipping do
-          AliExpress com o token da conta autorizada. Esta tela só busca — nada é
-          importado nem publicado por aqui. Para importar, use o ID do produto na rota
-          de importação do painel.
+          AliExpress com o token da conta autorizada e importe como inativo para
+          revisar. O produto nasce inativo e só vai para a loja depois de revisado —
+          nada é publicado por esta tela e nenhum pedido é criado aqui.
         </p>
         <div className="mt-3 flex items-center gap-2">
           {authLoading ? (
@@ -213,65 +300,142 @@ export default function AdminAliExpressPage() {
         </CardContent>
       </Card>
 
-      {search.isPending && (
-        <div className="space-y-3">
-          <Skeleton className="h-24 w-full" />
-          <Skeleton className="h-24 w-full" />
+      {search.isPending ? (
+        <div className="space-y-4">
+          {Array.from({ length: 3 }).map((_, i) => (
+            <Skeleton key={i} className="h-40 w-full" />
+          ))}
         </div>
-      )}
-
-      {searched && !search.isPending && products !== null && products.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Resultados ({products.length})</CardTitle>
-            <CardDescription>
-              Copie o ID do produto para importar pela rota do painel. Nada foi importado.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ul className="divide-y divide-border">
-              {products.map((product) => (
-                <li key={product.id} className="flex items-start gap-4 py-4 first:pt-0 last:pb-0">
-                  {product.image ? (
-                    <img
-                      src={product.image}
-                      alt=""
-                      className="h-16 w-16 shrink-0 rounded-lg border border-border object-cover"
-                    />
-                  ) : (
-                    <span className="flex h-16 w-16 shrink-0 items-center justify-center rounded-lg border border-border bg-muted">
-                      <Package className="h-6 w-6 text-muted-foreground" aria-hidden />
-                    </span>
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-medium leading-snug">{product.title}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">
-                      ID: {product.id}
-                      {product.price ? ` · Preço: ${product.price}` : ''}
-                      {product.orders ? ` · ${product.orders} pedidos` : ''}
-                      {product.rating ? ` · Avaliação: ${product.rating}` : ''}
-                    </p>
-                  </div>
-                  <Button type="button" size="sm" variant="outline" onClick={() => copyId(product.id)}>
-                    <Copy className="h-4 w-4" aria-hidden />
-                    Copiar ID
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
-      )}
-
-      {searched && !search.isPending && products !== null && products.length === 0 && (
+      ) : searched && products !== null && products.length === 0 ? (
         <EmptyState
           icon={Search}
           title="Nenhum resultado"
           description="A busca não retornou produtos para essa palavra-chave. Tente outra palavra em inglês."
         />
-      )}
+      ) : searched && products !== null && products.length > 0 ? (
+        <>
+          <p className="text-sm text-muted-foreground">
+            {totalCount != null
+              ? `${new Intl.NumberFormat('pt-BR').format(totalCount)} produto(s) encontrado(s) — mostrando ${products.length} nesta página`
+              : `${products.length} produto(s) nesta página`}
+          </p>
+          <div className="space-y-4">
+            {products.map((product) => {
+              const isImporting = importing?.id === product.id;
+              return (
+                <Card key={product.id}>
+                  <CardContent className="flex flex-wrap gap-4 pt-6">
+                    {product.image ? (
+                      <img
+                        src={product.image}
+                        alt={product.title}
+                        className="h-24 w-24 shrink-0 rounded-xl border border-border object-cover"
+                        loading="lazy"
+                      />
+                    ) : (
+                      <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-xl border border-border bg-muted">
+                        <Package className="h-8 w-8 text-muted-foreground" aria-hidden />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <p className="font-medium">{product.title}</p>
+                      <p className="mt-1 text-sm text-muted-foreground">
+                        {product.price ? (
+                          <>
+                            Preço: <span className="font-semibold text-foreground">{product.price}</span>
+                          </>
+                        ) : (
+                          'Preço não informado'
+                        )}
+                        {product.orders ? (
+                          <>
+                            {' · '}Pedidos: <span className="tabular-nums">{formatOrders(product.orders)}</span>
+                          </>
+                        ) : null}
+                        {product.rating ? (
+                          <>
+                            {' · '}Avaliação: <span className="tabular-nums">{product.rating}</span>
+                          </>
+                        ) : null}
+                      </p>
+                      <p className="font-mono text-xs text-muted-foreground">ID: {product.id}</p>
 
-      {searched && !search.isPending && products === null && (
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        <Button type="button" size="sm" variant="outline" onClick={() => copyId(product.id)}>
+                          <Copy className="h-4 w-4" aria-hidden />
+                          Copiar ID
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant={isImporting ? 'ghost' : 'primary'}
+                          onClick={() => {
+                            setImportResult(null);
+                            setImporting(isImporting ? null : product);
+                          }}
+                        >
+                          <Download className="h-4 w-4" aria-hidden />
+                          {isImporting ? 'Fechar importação' : 'Importar'}
+                        </Button>
+                      </div>
+
+                      {isImporting && (
+                        <form
+                          onSubmit={handleImportSubmit}
+                          className="mt-4 space-y-3 rounded-xl border border-border bg-muted/30 p-4"
+                        >
+                          <p className="text-sm font-medium">
+                            Importar “{product.title}” como inativo
+                          </p>
+                          <Select
+                            label="Categoria na loja"
+                            value={categoryId}
+                            onChange={(e) => setCategoryId(e.target.value)}
+                          >
+                            <option value="">Selecione uma categoria</option>
+                            {(categories ?? []).map((category) => (
+                              <option key={category.id} value={category.id}>
+                                {category.name}
+                              </option>
+                            ))}
+                          </Select>
+                          <Input
+                            label="Markup (%)"
+                            type="number"
+                            min={0}
+                            max={1000}
+                            value={markup}
+                            onChange={(e) => setMarkup(e.target.value)}
+                            hint="100% dobra o custo. O preço de venda sai do custo em BRL + markup; o frete não entra no custo."
+                          />
+                          <Input
+                            label="Título na loja (opcional)"
+                            value={titleOverride}
+                            onChange={(e) => setTitleOverride(e.target.value)}
+                            placeholder="Deixe em branco para usar o título do AliExpress"
+                          />
+                          <div className="flex flex-wrap gap-2">
+                            <Button type="submit" size="sm" isLoading={importProduct.isPending}>
+                              Importar como inativo
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setImporting(null)}
+                            >
+                              Cancelar
+                            </Button>
+                          </div>
+                        </form>
+                      )}
+                    </div>
+                  </CardContent>
+                </Card>
+              );
+            })}
+          </div>
+        </>
+      ) : searched && products === null ? (
         <Card>
           <CardHeader>
             <CardTitle>Resposta recebida, mas sem produtos reconhecidos</CardTitle>
@@ -284,6 +448,57 @@ export default function AdminAliExpressPage() {
             <pre className="max-h-96 overflow-auto rounded-xl border border-border bg-muted/50 p-4 text-xs">
               {JSON.stringify(raw, null, 2)}
             </pre>
+          </CardContent>
+        </Card>
+      ) : (
+        !searched && (
+          <EmptyState
+            icon={Search}
+            title="Busque um produto no AliExpress"
+            description="Digite uma palavra-chave em inglês e veja os produtos com preço, pedidos e avaliação, antes de importar qualquer um."
+          />
+        )
+      )}
+
+      {importResult && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg">Produto importado (inativo)</CardTitle>
+            <CardDescription>
+              Revise os dados antes de publicar. O produto está inativo e não aparece na
+              loja.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div>
+              <p className="font-medium">{importResult.product.title}</p>
+              <p className="text-sm text-muted-foreground">
+                ID local: <span className="font-mono">{importResult.product.id}</span>
+                {' · '}Preço de venda: {formatPrice(importResult.sellingPriceCents)}
+                {' · '}Custo: {formatPrice(importResult.costCents)}
+                {' · '}Margem: {formatPrice(importResult.marginCents)}
+              </p>
+              <p className="mt-2">
+                <ScoreBadge score={importResult.supplierScore.score} />
+              </p>
+              {importResult.supplierScore.reasons.length > 0 && (
+                <p className="mt-1 text-sm text-muted-foreground">
+                  {importResult.supplierScore.reasons.join('; ')}
+                </p>
+              )}
+              {importResult.warning && (
+                <p className="mt-2 rounded-xl bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
+                  {importResult.warning}
+                </p>
+              )}
+            </div>
+
+            <Link
+              href={`/admin/products/${importResult.product.id}`}
+              className="inline-flex items-center gap-1 text-sm font-medium text-brand-600 hover:underline dark:text-brand-400"
+            >
+              Revisar e editar o produto
+            </Link>
           </CardContent>
         </Card>
       )}

@@ -68,7 +68,11 @@ export interface AliExpressLogisticsOption {
   deliveryDaysMax: number;
   /** Freight in cents (0 = free). */
   freightCents: number;
-  trackingAvailable: boolean;
+  /**
+   * Whether the logistics option provides tracking. freight.query does not
+   * report tracking, so this is undefined (unknown) — never assume tracked.
+   */
+  trackingAvailable?: boolean;
 }
 
 export interface AliExpressOrderLine {
@@ -250,20 +254,50 @@ export const aliexpressClient = {
     return normalizeProduct(raw, productId);
   },
 
-  async getLogisticsOptions(productId: string, country = 'BR'): Promise<AliExpressLogisticsOption[]> {
-    const raw = await this.call<{ options?: unknown[] }>('aliexpress.ds.logistics.get', {
-      product_id: productId,
-      to_country: country,
+  /**
+   * Freight quote for one product/SKU to Brazil.
+   * Method aliexpress.ds.freight.query (official docs, AE-Dropshipper):
+   * a single top-level object `queryDeliveryReq` (sent as a JSON string,
+   * the TOP convention for object params) with quantity, shipToCountry,
+   * productId, selectedSkuId, language, locale, currency (all required).
+   * Returns result.delivery_options[] with company, estimated_delivery,
+   * ship_from, min_delivery, shipping_fee, free_shipping. The method does
+   * not report tracking, so trackingAvailable stays undefined (unknown).
+   * The old name aliexpress.ds.logistics.get does not exist.
+   */
+  async getLogisticsOptions(
+    productId: string,
+    skuId: string,
+    country = 'BR',
+  ): Promise<AliExpressLogisticsOption[]> {
+    const raw = await this.call<Record<string, unknown>>('aliexpress.ds.freight.query', {
+      queryDeliveryReq: JSON.stringify({
+        quantity: 1,
+        shipToCountry: country,
+        productId,
+        selectedSkuId: skuId,
+        language: 'pt',
+        locale: 'pt_BR',
+        currency: 'BRL',
+      }),
     });
-    const options = Array.isArray(raw.options) ? raw.options : [];
+    const envelope = (raw.aliexpress_ds_freight_query_response ?? {}) as Record<string, unknown>;
+    const result = (envelope.result ?? raw.result ?? raw) as Record<string, unknown>;
+    const options = Array.isArray(result.delivery_options) ? result.delivery_options : [];
     return options.map((o) => {
       const opt = o as Record<string, unknown>;
+      const estimate = String(opt.estimated_delivery ?? '');
+      const days = estimate.match(/\d+/g)?.map(Number) ?? [];
+      const minDelivery = Number(opt.min_delivery ?? 0);
+      const deliveryDaysMin = days.length > 1 ? days[0] : minDelivery || days[0] || 0;
+      const deliveryDaysMax = days.length > 1 ? days[1] : days[0] || minDelivery || 0;
+      const free = opt.free_shipping === true || opt.free_shipping === 'true';
       return {
-        serviceName: String(opt.service_name ?? opt.serviceName ?? 'Standard'),
-        deliveryDaysMin: Number(opt.delivery_days_min ?? 0),
-        deliveryDaysMax: Number(opt.delivery_days_max ?? 0),
-        freightCents: Math.round(Number(opt.freight ?? 0) * 100),
-        trackingAvailable: Boolean(opt.tracking_available ?? true),
+        serviceName: String(opt.company ?? opt.code ?? 'Standard'),
+        deliveryDaysMin,
+        deliveryDaysMax,
+        freightCents: free ? 0 : Math.round(Number(opt.shipping_fee ?? 0) * 100),
+        trackingAvailable: undefined,
       };
     });
   },
@@ -308,40 +342,112 @@ export const aliexpressClient = {
  * Normalizes the (version-dependent) product payload into AliExpressProduct.
  * Amounts from the API arrive in the store currency as decimals; they are
  * converted to integer cents here so the rest of the codebase keeps using cents.
+ *
+ * Current shape — aliexpress.ds.product.get (official docs, AE-Dropshipper):
+ *   result.ae_item_base_info_dto: product_id, subject (title), detail,
+ *     sales_count, avg_evaluation_rating, evaluation_count, currency_code
+ *   result.ae_item_sku_info_dtos[]: sku_id, sku_attr, sku_available_stock,
+ *     sku_price (origin), offer_sale_price (discounted),
+ *     channel_discount_price (DS channel price — the dropshipping cost)
+ *   result.ae_multimedia_info_dto.image_urls: main images as one string
+ *     (semicolon/comma separated)
+ *   result.ae_store_info: store_id, store_name, store_country_code and the
+ *     three 1–5 ratings (item_as_described, communication, shipping_speed)
+ *   result.logistics_info_dto: ship_to_country, delivery_time (lead time)
+ * There is NO store-age field in this response, so storeAgeYears stays
+ * undefined (the score notes it, without rejecting). positiveFeedbackRate is
+ * derived from the three store ratings: average / 5 × 100.
+ * The old flat shape (product/skus/images/...) is kept as a fallback.
  */
 export function normalizeProduct(raw: Record<string, unknown>, fallbackId: string): AliExpressProduct {
-  const p = (raw.product ?? raw) as Record<string, unknown>;
+  const envelope = (raw.aliexpress_ds_product_get_response ?? {}) as Record<string, unknown>;
+  const result = (envelope.result ?? raw.result ?? raw) as Record<string, unknown>;
+  const p = (result.product ?? result) as Record<string, unknown>;
+  const base = (result.ae_item_base_info_dto ?? {}) as Record<string, unknown>;
+  const store = (result.ae_store_info ?? {}) as Record<string, unknown>;
+  const media = (result.ae_multimedia_info_dto ?? {}) as Record<string, unknown>;
   const toCents = (v: unknown): number => Math.round(Number(v ?? 0) * 100);
-  const skusRaw = Array.isArray(p.skus) ? p.skus : [];
-  const skus: AliExpressProductSku[] = skusRaw.map((s) => {
+
+  const skusRaw = Array.isArray(result.ae_item_sku_info_dtos)
+    ? result.ae_item_sku_info_dtos
+    : Array.isArray(p.skus)
+      ? p.skus
+      : [];
+  const skus: AliExpressProductSku[] = (skusRaw as unknown[]).map((s) => {
     const sku = s as Record<string, unknown>;
     return {
-      skuId: String(sku.sku_id ?? sku.skuId ?? ''),
+      skuId: String(sku.sku_id ?? sku.skuId ?? sku.id ?? ''),
       skuAttr: sku.sku_attr ? String(sku.sku_attr) : undefined,
-      priceCents: toCents(sku.price ?? sku.sku_price),
-      stock: Number(sku.stock ?? sku.inventory ?? 0),
+      // DS channel price is the dropshipping cost; fall back to the
+      // discounted price, then the origin price.
+      priceCents: toCents(
+        sku.channel_discount_price ?? sku.offer_sale_price ?? sku.sku_price ?? sku.price,
+      ),
+      stock: Number(sku.sku_available_stock ?? sku.stock ?? sku.inventory ?? 0),
     };
   });
-  const images = Array.isArray(p.images)
-    ? (p.images as unknown[]).map(String)
-    : typeof p.image === 'string'
-      ? [p.image]
-      : [];
+
+  // image_urls is one string with the main images, usually separated by
+  // semicolons; fall back to the old array/string shapes.
+  let images: string[] = [];
+  if (typeof media.image_urls === 'string' && media.image_urls.trim()) {
+    images = media.image_urls
+      .split(/[;,]/)
+      .map((u) => u.trim())
+      .filter(Boolean);
+  } else if (Array.isArray(p.images)) {
+    images = (p.images as unknown[]).map(String);
+  } else if (typeof p.image === 'string') {
+    images = [p.image];
+  }
+
+  // Store ratings are 1–5 stars; the score expects a 0–100% positive rate.
+  const ratings = [
+    store.item_as_described_rating,
+    store.communication_rating,
+    store.shipping_speed_rating,
+  ]
+    .map(Number)
+    .filter((n) => Number.isFinite(n) && n > 0);
+  const positiveFeedbackRate =
+    ratings.length > 0
+      ? Math.round(((ratings.reduce((a, b) => a + b, 0) / ratings.length / 5) * 100) * 10) / 10
+      : p.positive_feedback_rate != null
+        ? Number(p.positive_feedback_rate)
+        : undefined;
+
+  const detail = typeof base.detail === 'string' ? base.detail : undefined;
+  const description =
+    detail != null
+      ? detail.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 5000) || undefined
+      : typeof p.description === 'string'
+        ? p.description
+        : undefined;
+
   const priceCents = skus.length > 0 ? Math.min(...skus.map((s) => s.priceCents)) : toCents(p.price);
   return {
-    productId: String(p.product_id ?? p.productId ?? fallbackId),
-    title: String(p.title ?? p.subject ?? 'Produto sem título'),
-    description: typeof p.description === 'string' ? p.description : undefined,
+    productId: String(base.product_id ?? p.product_id ?? p.productId ?? fallbackId),
+    title: String(base.subject ?? p.title ?? p.subject ?? 'Produto sem título'),
+    description,
     images,
     priceCents,
     stock: skus.reduce((sum, s) => sum + s.stock, 0),
-    storeId: String(p.store_id ?? p.storeId ?? ''),
-    storeName: String(p.store_name ?? p.storeName ?? ''),
-    positiveFeedbackRate:
-      p.positive_feedback_rate != null ? Number(p.positive_feedback_rate) : undefined,
+    storeId: String(store.store_id ?? p.store_id ?? p.storeId ?? ''),
+    storeName: String(store.store_name ?? p.store_name ?? p.storeName ?? ''),
+    positiveFeedbackRate,
     storeAgeYears: p.store_age_years != null ? Number(p.store_age_years) : undefined,
-    ordersCount: p.orders_count != null ? Number(p.orders_count) : undefined,
-    shipsFrom: typeof p.ship_from === 'string' ? p.ship_from : undefined,
+    ordersCount:
+      base.sales_count != null
+        ? Number(base.sales_count)
+        : p.orders_count != null
+          ? Number(p.orders_count)
+          : undefined,
+    shipsFrom:
+      typeof store.store_country_code === 'string'
+        ? store.store_country_code
+        : typeof p.ship_from === 'string'
+          ? p.ship_from
+          : undefined,
     isChoice: Boolean(p.is_choice ?? p.choice ?? false),
     skus,
   };
