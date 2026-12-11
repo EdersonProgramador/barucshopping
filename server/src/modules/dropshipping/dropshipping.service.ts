@@ -2,7 +2,11 @@ import { prisma } from '../../lib/prisma';
 import { env } from '../../config/env';
 import { ApiError } from '../../utils/api-error';
 import { slugify } from '../../utils/slugify';
-import { aliexpressClient, type AliExpressProduct } from './aliexpress.client';
+import {
+  aliexpressClient,
+  AliExpressFreightRateLimitError,
+  type AliExpressProduct,
+} from './aliexpress.client';
 import { dropifyClient, type DropifyProduct } from './dropify.client';
 import { cjClient, type CJFreightOption, type CJProduct } from './cj.client';
 import { scoreCJSupplier, scoreSupplier } from './supplier.score';
@@ -104,6 +108,7 @@ export const dropshippingService = {
     // the import on freight would hide products that can still be sold with
     // a manually confirmed deadline.
     let logistics: Awaited<ReturnType<typeof aliexpressClient.getLogisticsOptions>> = [];
+    let freightRateLimited = false;
     try {
       logistics = await aliexpressClient.getLogisticsOptions(
         input.aliexpressProductId,
@@ -113,6 +118,9 @@ export const dropshippingService = {
     } catch (err) {
       // Diagnostic only: log the platform error code/message (no secrets)
       // so a failed freight quote is distinguishable from "no delivery".
+      // A per-product rate limit (508) is not missing freight — the quote
+      // exists, it just cannot be re-asked right now.
+      freightRateLimited = err instanceof AliExpressFreightRateLimitError;
       console.warn(
         '[aliexpress/freight] cotação falhou',
         err instanceof Error ? `${err.name}: ${err.message}`.slice(0, 300) : String(err).slice(0, 300),
@@ -194,7 +202,11 @@ export const dropshippingService = {
       );
     }
     if (logistics.length === 0) {
-      warnings.push('Frete não cotado para o Brasil — confirme o prazo e o custo de envio antes de publicar.');
+      warnings.push(
+        freightRateLimited
+          ? 'Limite de cotações de frete atingido para este produto — o frete existe, mas a plataforma limita consultas repetidas; tente de novo em alguns minutos antes de publicar.'
+          : 'Frete não cotado para o Brasil — confirme o prazo e o custo de envio antes de publicar.',
+      );
     }
 
     return {
@@ -221,6 +233,7 @@ export const dropshippingService = {
     }
 
     let logistics: Awaited<ReturnType<typeof aliexpressClient.getLogisticsOptions>> = [];
+    let freightRateLimited = false;
     try {
       logistics = await aliexpressClient.getLogisticsOptions(
         aliexpressProductId,
@@ -228,6 +241,9 @@ export const dropshippingService = {
         'BR',
       );
     } catch (err) {
+      // A per-product rate limit (508) is not missing freight — the quote
+      // exists, it just cannot be re-asked right now.
+      freightRateLimited = err instanceof AliExpressFreightRateLimitError;
       console.warn(
         '[aliexpress/freight] cotação falhou (prévia)',
         err instanceof Error ? `${err.name}: ${err.message}`.slice(0, 300) : String(err).slice(0, 300),
@@ -253,7 +269,11 @@ export const dropshippingService = {
       warnings.push(`Score do fornecedor ${score.score} (abaixo do recomendado 70): ${score.reasons.join('; ')}`);
     }
     if (logistics.length === 0) {
-      warnings.push('Frete não cotado para o Brasil — confirme o prazo e o custo de envio antes de importar.');
+      warnings.push(
+        freightRateLimited
+          ? 'Limite de cotações de frete atingido para este produto — o frete existe, mas a plataforma limita consultas repetidas; tente de novo em alguns minutos antes de importar.'
+          : 'Frete não cotado para o Brasil — confirme o prazo e o custo de envio antes de importar.',
+      );
     }
 
     return {
