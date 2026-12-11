@@ -678,7 +678,25 @@ export const aliexpressClient = {
     for (const product of extracted) {
       if (product.categoryId) product.categoryName = names.get(product.categoryId) ?? null;
     }
-    return { products: extracted, totalCount, raw };
+    // Category browsing often returns products without cateId (verified
+    // live 11/12: cards showed "não informada" under the Eletrônicos
+    // filter). When the search was filtered by a category, that category
+    // IS the products' category — use its name as the fallback.
+    if (categoryId && extracted.some((p) => !p.categoryName)) {
+      const filterName = await this.getCategoryName(categoryId);
+      if (filterName) {
+        for (const product of extracted) {
+          if (!product.categoryName) product.categoryName = filterName;
+        }
+      }
+    }
+    // Browsing without a keyword makes the platform report totalCount 0
+    // while still listing a full page (verified live 11/12). A total that
+    // contradicts the page is unknown, not zero — the UI then shows only
+    // the page size instead of "0 encontrados".
+    const saneTotal =
+      totalCount !== null && totalCount >= extracted.length && totalCount > 0 ? totalCount : null;
+    return { products: extracted, totalCount: saneTotal, raw };
   },
 
   async getProduct(productId: string): Promise<AliExpressProduct> {

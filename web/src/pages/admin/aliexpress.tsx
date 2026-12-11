@@ -496,7 +496,7 @@ export default function AdminAliExpressPage() {
       ) : searched && products !== null && products.length > 0 ? (
         <>
           <p className="text-sm text-muted-foreground">
-            {totalCount != null
+            {totalCount != null && totalCount > 0
               ? `${new Intl.NumberFormat('pt-BR').format(totalCount)} produto(s) encontrado(s) — mostrando ${products.length} nesta página`
               : `${products.length} produto(s) nesta página`}
           </p>
@@ -731,7 +731,7 @@ export default function AdminAliExpressPage() {
               type="button"
               size="sm"
               variant="outline"
-              disabled={search.isPending || (totalCount != null && page * 20 >= totalCount) || products.length < 20}
+              disabled={search.isPending || (totalCount != null && totalCount > 0 && page * 20 >= totalCount) || products.length < 20}
               onClick={() => runSearch({ page: page + 1 })}
             >
               Próxima página
