@@ -129,43 +129,64 @@ function signTokenRequest(appSecret: string, path: string, params: Record<string
 }
 
 /**
- * Signature schemes tried (in order) when exchanging a code / refreshing.
- * The platform's documented scheme is ambiguous — the official TOP guide
+ * Variants tried (in order) when exchanging a code / refreshing. The
+ * platform's documented scheme is ambiguous — the official TOP guide
  * mandates MD5/HMAC-MD5 (32 hex chars, sign_method md5/hmac), while an
  * implementation guide for the Singapore gateway claims HMAC-SHA256 with a
  * path prefix, and the authorization guide's own sample shows a plain JSON
  * body {app_key, app_secret, code}. Live evidence 10/12/2026:
- *  - HMAC-SHA256 with path prefix: REJECTED, IncompleteSignature.
- *  - TOP MD5 with GMT+8 "yyyy-MM-dd HH:mm:ss" timestamp: signature
- *    ACCEPTED, then rejected with IllegalTimestamp ("timestamp is invalid
- *    or malformed") — so TOP MD5 signing is right, but the /rest gateway
- *    does not accept the formatted timestamp. The ds.* client already uses
- *    MD5 signing with a millisecond timestamp for /sync, so the ms variants
- *    go first. A failed attempt with a signature/timestamp error does not
- *    consume the authorization code (the gateway rejects it before the
- *    OAuth logic), so the next scheme retries the same code; any other
- *    error (code invalid/expired/used, credentials) stops the chain.
+ *  - HMAC-SHA256 with path prefix: IncompleteSignature.
+ *  - TOP MD5/HMAC with GMT+8 "yyyy-MM-dd HH:mm:ss" timestamp: the chain
+ *    reported IllegalTimestamp — but it is NOT proven that the signature
+ *    passed: the error may have come from the plain-JSON variant (which
+ *    sends no timestamp at all). The variants below cover the combinations
+ *    that matter (signature algorithm × timestamp format × with/without
+ *    the TOP public params format/v) and the final error lists every
+ *    variant's platform error code, so the next fix is driven by evidence,
+ *    not by guessing which variant produced the last error.
+ * A failed attempt with a signature/timestamp error does not consume the
+ * authorization code (the gateway rejects it before the OAuth logic), so
+ * the next variant retries the same code; any other error (code
+ * invalid/expired/used, credentials) stops the chain.
  */
-type TokenScheme =
-  | 'top-md5-ms'
-  | 'top-hmac-ms'
-  | 'top-md5-s'
-  | 'top-hmac-s'
-  | 'plain-json'
-  | 'top-md5'
-  | 'hmac-sha256-path';
+interface TokenVariant {
+  name: string;
+  /** Signature algorithm; 'none' = plain JSON body (no signature). */
+  sign: 'md5' | 'hmac' | 'sha256-path' | 'none';
+  /** Timestamp format; 'none' = no timestamp param. */
+  ts: 'ms' | 's' | 'gmt8' | 'none';
+  /** Include the TOP public params format=json and v=2.0. */
+  extra: boolean;
+}
+
+const TOKEN_VARIANTS: TokenVariant[] = [
+  { name: 'top-md5-ms', sign: 'md5', ts: 'ms', extra: true },
+  { name: 'top-md5-ms-nofv', sign: 'md5', ts: 'ms', extra: false },
+  { name: 'top-hmac-ms', sign: 'hmac', ts: 'ms', extra: true },
+  { name: 'top-hmac-ms-nofv', sign: 'hmac', ts: 'ms', extra: false },
+  { name: 'top-md5-s', sign: 'md5', ts: 's', extra: true },
+  { name: 'top-md5-s-nofv', sign: 'md5', ts: 's', extra: false },
+  { name: 'top-hmac-s', sign: 'hmac', ts: 's', extra: true },
+  { name: 'top-hmac-s-nofv', sign: 'hmac', ts: 's', extra: false },
+  { name: 'plain-json', sign: 'none', ts: 'none', extra: false },
+  { name: 'top-md5', sign: 'md5', ts: 'gmt8', extra: true },
+  { name: 'top-md5-nofv', sign: 'md5', ts: 'gmt8', extra: false },
+  { name: 'hmac-sha256-path', sign: 'sha256-path', ts: 'ms', extra: false },
+];
 
 interface TokenAttempt {
   ok: boolean;
   tokens?: AliExpressTokenResponse;
-  /** Signature or timestamp error: the code survives, another scheme may work. */
+  /** Signature or timestamp error: the code survives, another variant may work. */
   retryable?: boolean;
+  /** Platform error code (e.g. IncompleteSignature, IllegalTimestamp) — safe to surface. */
+  errorCode?: string;
   detail?: string;
 }
 
-/** One exchange attempt with a single signature scheme. Never logs secrets or the code. */
+/** One exchange attempt with a single variant. Never logs secrets or the code. */
 async function attemptTokenExchange(
-  scheme: TokenScheme,
+  variant: TokenVariant,
   path: string,
   field: 'code' | 'refresh_token',
   value: string,
@@ -175,36 +196,29 @@ async function attemptTokenExchange(
 
   let headers: Record<string, string>;
   let body: string;
-  if (scheme === 'plain-json') {
+  if (variant.sign === 'none') {
     // Official authorization guide's sample body (no signature).
     headers = { 'Content-Type': 'application/json' };
     body = JSON.stringify({ app_key: appKey, app_secret: appSecret, [field]: value });
-  } else if (scheme === 'hmac-sha256-path') {
-    const params: Record<string, string> = {
-      app_key: appKey,
-      sign_method: 'sha256',
-      timestamp: String(Date.now()),
-      [field]: value,
-    };
-    params.sign = signTokenRequest(appSecret, path, params);
-    headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
-    body = new URLSearchParams(params).toString();
   } else {
-    // TOP signing: MD5 or HMAC-MD5 over the sorted params, wrapped (MD5)
-    // or keyed (HMAC) with the app secret. Timestamp format varies by scheme.
-    const isHmac = scheme.startsWith('top-hmac');
     const params: Record<string, string> = { app_key: appKey, [field]: value };
-    params.timestamp = scheme.endsWith('-ms')
-      ? String(Date.now())
-      : scheme.endsWith('-s')
-        ? String(Math.floor(Date.now() / 1000))
-        : gmt8Timestamp();
-    params.format = 'json';
-    params.v = '2.0';
-    params.sign_method = isHmac ? 'hmac' : 'md5';
-    params.sign = isHmac
-      ? hmacMd5Hex(appSecret, sortedPairs(params))
-      : md5Hex(`${appSecret}${sortedPairs(params)}${appSecret}`);
+    if (variant.ts === 'ms') params.timestamp = String(Date.now());
+    else if (variant.ts === 's') params.timestamp = String(Math.floor(Date.now() / 1000));
+    else if (variant.ts === 'gmt8') params.timestamp = gmt8Timestamp();
+    if (variant.extra) {
+      params.format = 'json';
+      params.v = '2.0';
+    }
+    if (variant.sign === 'sha256-path') {
+      params.sign_method = 'sha256';
+      params.sign = signTokenRequest(appSecret, path, params);
+    } else {
+      params.sign_method = variant.sign;
+      params.sign =
+        variant.sign === 'md5'
+          ? md5Hex(`${appSecret}${sortedPairs(params)}${appSecret}`)
+          : hmacMd5Hex(appSecret, sortedPairs(params));
+    }
     headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
     body = new URLSearchParams(params).toString();
   }
@@ -216,7 +230,7 @@ async function attemptTokenExchange(
     return { ok: false, retryable: false, detail: `Falha de rede: ${(err as Error).message}` };
   }
   if (!res.ok) {
-    return { ok: false, retryable: false, detail: `HTTP ${res.status}` };
+    return { ok: false, retryable: false, errorCode: `HTTP${res.status}`, detail: `HTTP ${res.status}` };
   }
   const json = (await res.json()) as Record<string, unknown>;
   if (typeof json.access_token === 'string' && json.access_token) {
@@ -232,14 +246,16 @@ async function attemptTokenExchange(
     (errResp && typeof errResp.msg === 'string' && errResp.msg) ||
     (errResp && typeof errResp.code === 'string' && errResp.code) ||
     'resposta inesperada';
-  const code = json.code !== undefined ? ` (code ${String(json.code)})` : '';
-  // Signature and timestamp errors are retryable with another scheme; a bad
+  const code = typeof json.code === 'string' && json.code ? json.code : '';
+  const errorCode =
+    code || (errResp && typeof errResp.code === 'string' && errResp.code) || 'unknown';
+  // Signature and timestamp errors are retryable with another variant; a bad
   // code, expired code or credential problem is not.
   const retryable = /signature|timestamp/i.test(detail) || /signature|timestamp/i.test(code);
-  return { ok: false, retryable, detail: `${detail}${code}` };
+  return { ok: false, retryable, errorCode, detail: code ? `${detail} (code ${code})` : detail };
 }
 
-/** Calls a token endpoint (create/refresh), trying signature schemes in order. Throws ApiError on failure. */
+/** Calls a token endpoint (create/refresh), trying variants in order. Throws ApiError on failure. */
 async function callTokenEndpoint(
   path: string,
   field: 'code' | 'refresh_token',
@@ -254,28 +270,22 @@ async function callTokenEndpoint(
     );
   }
 
-  const schemes: TokenScheme[] = [
-    'top-md5-ms',
-    'top-hmac-ms',
-    'top-md5-s',
-    'top-hmac-s',
-    'plain-json',
-    'top-md5',
-    'hmac-sha256-path',
-  ];
-  let lastDetail = 'resposta inesperada';
-  for (const scheme of schemes) {
-    const attempt = await attemptTokenExchange(scheme, path, field, value);
+  const results: string[] = [];
+  for (const variant of TOKEN_VARIANTS) {
+    const attempt = await attemptTokenExchange(variant, path, field, value);
     if (attempt.ok && attempt.tokens) {
-      if (scheme !== 'top-md5-ms') console.log(`[aliexpress/auth] token ${path} via ${scheme}`);
+      console.log(`[aliexpress/auth] token ${path} via ${variant.name}`);
       return attempt.tokens;
     }
-    lastDetail = attempt.detail ?? lastDetail;
-    // Safe to log: scheme name + platform error text only (no secrets, no code).
-    console.log(`[aliexpress/auth] token ${path} via ${scheme} falhou: ${lastDetail}`);
-    if (!attempt.retryable) break; // code/credential problem — other schemes won't help
+    results.push(`${variant.name}=${attempt.errorCode ?? 'unknown'}`);
+    // Safe to log: variant name + platform error text only (no secrets, no code).
+    console.log(`[aliexpress/auth] token ${path} via ${variant.name} falhou: ${attempt.detail ?? '?'}`);
+    if (!attempt.retryable) break; // code/credential problem — other variants won't help
   }
-  throw new ApiError(502, `AliExpress não retornou access_token: ${lastDetail}`);
+  throw new ApiError(
+    502,
+    `AliExpress não retornou access_token. Tentativas: ${results.join('; ')}`,
+  );
 }
 
 /** Exchanges an authorization code for tokens. Throws ApiError on failure. */
