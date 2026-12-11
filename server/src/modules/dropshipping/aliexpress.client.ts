@@ -257,6 +257,28 @@ export const aliexpressClient = {
       target_currency: 'BRL',
       target_language: 'pt',
     });
+    // TEMPORARY diagnostic (remove after the SKU issue is solved): log only
+    // the response STRUCTURE — key names, DTO presence and SKU count — never
+    // tokens or secrets (the response carries none; it is catalog data).
+    try {
+      const envelope = asRecord(raw.aliexpress_ds_product_get_response);
+      const result = asRecord(envelope?.result) ?? asRecord(raw.result);
+      const skuField = result?.ae_item_sku_info_dtos;
+      console.log(
+        '[aliexpress/product.get]',
+        JSON.stringify({
+          productId,
+          topKeys: Object.keys(raw),
+          envelopeKeys: envelope ? Object.keys(envelope) : null,
+          resultKeys: result ? Object.keys(result) : null,
+          hasSkuArray: Array.isArray(skuField),
+          skuCount: Array.isArray(skuField) ? skuField.length : null,
+          converter: (result?.product_id_converter_result ?? null) as unknown,
+        }),
+      );
+    } catch {
+      // Logging must never break the import.
+    }
     return normalizeProduct(raw, productId);
   },
 
