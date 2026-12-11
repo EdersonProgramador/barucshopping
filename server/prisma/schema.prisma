@@ -233,6 +233,23 @@ model AliExpressAuth {
   @@map("aliexpress_auth")
 }
 
+// Cached AliExpress freight quotes (aliexpress.ds.freight.query), one row per
+// product/SKU/country. The platform rate-limits freight queries per product
+// (code 508, DELIVERY_RATE_LIMIT_FOR_SINGLE_PRODUCT), so a successful quote
+// is reused for a few hours instead of re-querying on every preview/import.
+// Only successful quotes (with delivery options) are stored.
+model AliExpressFreightQuote {
+  id        String   @id @default(cuid())
+  productId String
+  skuId     String
+  country   String   @default("BR")
+  options   Json
+  quotedAt  DateTime @default(now())
+
+  @@unique([productId, skuId, country])
+  @@map("aliexpress_freight_quotes")
+}
+
 model CartItem {
   id        String   @id @default(cuid())
   userId    String

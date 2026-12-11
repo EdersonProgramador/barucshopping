@@ -176,6 +176,43 @@ function findCategoryNameInTree(nodes: AliExpressCategoryNode[], id: string): st
   return null;
 }
 
+/**
+ * Thrown when aliexpress.ds.freight.query answers code 508
+ * (DELIVERY_RATE_LIMIT_FOR_SINGLE_PRODUCT): the platform rate-limits
+ * freight queries per product. This is NOT "no delivery to Brazil" — the
+ * quote exists, it just cannot be re-asked right now. Callers warn
+ * accordingly instead of reporting missing freight.
+ */
+export class AliExpressFreightRateLimitError extends Error {
+  constructor(productId: string) {
+    super(
+      `Limite de cotações de frete atingido para o produto ${productId} (DELIVERY_RATE_LIMIT_FOR_SINGLE_PRODUCT)`,
+    );
+    this.name = 'AliExpressFreightRateLimitError';
+  }
+}
+
+/** How long a cached freight quote stays fresh (see AliExpressFreightQuote). */
+const FREIGHT_QUOTE_TTL_MS = 6 * 60 * 60 * 1000;
+
+/** Validates a cached options payload read back from the database. */
+function parseCachedFreightOptions(value: unknown): AliExpressLogisticsOption[] | null {
+  if (!Array.isArray(value) || value.length === 0) return null;
+  const options: AliExpressLogisticsOption[] = [];
+  for (const item of value) {
+    const rec = asRecord(item);
+    if (!rec || typeof rec.serviceName !== 'string') return null;
+    options.push({
+      serviceName: rec.serviceName,
+      deliveryDaysMin: typeof rec.deliveryDaysMin === 'number' ? rec.deliveryDaysMin : 0,
+      deliveryDaysMax: typeof rec.deliveryDaysMax === 'number' ? rec.deliveryDaysMax : 0,
+      freightCents: typeof rec.freightCents === 'number' ? rec.freightCents : 0,
+      trackingAvailable: typeof rec.trackingAvailable === 'boolean' ? rec.trackingAvailable : undefined,
+    });
+  }
+  return options;
+}
+
 function md5Hex(input: string): string {
   return crypto.createHash('md5').update(input, 'utf8').digest('hex').toUpperCase();
 }
@@ -527,12 +564,36 @@ export const aliexpressClient = {
    * ship_from, min_delivery, shipping_fee, free_shipping. The method does
    * not report tracking, so trackingAvailable stays undefined (unknown).
    * The old name aliexpress.ds.logistics.get does not exist.
+   *
+   * Successful quotes are cached in the database (AliExpressFreightQuote,
+   * FREIGHT_QUOTE_TTL_MS) because the platform rate-limits freight queries
+   * per product (code 508, DELIVERY_RATE_LIMIT_FOR_SINGLE_PRODUCT —
+   * verified live 11/12/2026): re-asking on every preview/import burns the
+   * limit and reads as "no freight". A fresh cache hit never calls the
+   * platform; a 508 throws AliExpressFreightRateLimitError so callers can
+   * say "try again in a few minutes" instead of "no delivery to Brazil".
+   * Cache read/write failures never break the quote.
    */
   async getLogisticsOptions(
     productId: string,
     skuId: string,
     country = 'BR',
   ): Promise<AliExpressLogisticsOption[]> {
+    try {
+      const cached = await prisma.aliExpressFreightQuote.findUnique({
+        where: { productId_skuId_country: { productId, skuId, country } },
+      });
+      if (cached && Date.now() - cached.quotedAt.getTime() < FREIGHT_QUOTE_TTL_MS) {
+        const options = parseCachedFreightOptions(cached.options);
+        if (options) return options;
+      }
+    } catch (err) {
+      console.warn(
+        '[aliexpress/freight] leitura do cache falhou',
+        err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200),
+      );
+    }
+
     const raw = await this.call<Record<string, unknown>>('aliexpress.ds.freight.query', {
       queryDeliveryReq: JSON.stringify({
         quantity: 1,
@@ -564,17 +625,25 @@ export const aliexpressClient = {
       options = Array.isArray(wrapped) ? wrapped : [];
     }
     if (options.length === 0) {
+      const code = typeof result.code === 'number' ? result.code : null;
+      const msg = typeof result.msg === 'string' ? result.msg : null;
+      if (code === 508 || (msg !== null && msg.includes('DELIVERY_RATE_LIMIT'))) {
+        console.warn(
+          '[aliexpress/freight] limite de cotações atingido',
+          JSON.stringify({ productId, skuId, country, code, msg }),
+        );
+        throw new AliExpressFreightRateLimitError(productId);
+      }
       // Diagnostic only (platform status fields, no secrets): code/msg/success
-      // say WHY there are no options (e.g. no delivery to BR vs bad params);
-      // the keys show whether the shape is one we still don't read.
+      // say WHY there are no options; the keys show the response shape.
       console.warn(
         '[aliexpress/freight] sem opções',
         JSON.stringify({
           productId,
           skuId,
           country,
-          code: result.code ?? null,
-          msg: typeof result.msg === 'string' ? result.msg.slice(0, 300) : (result.msg ?? null),
+          code,
+          msg: msg !== null ? msg.slice(0, 300) : null,
           success: result.success ?? null,
           topKeys: Object.keys(raw),
           envelopeKeys: Object.keys(envelope),
@@ -582,8 +651,9 @@ export const aliexpressClient = {
           deliveryOptionsType: Array.isArray(rawOptions) ? 'array' : typeof rawOptions,
         }),
       );
+      return [];
     }
-    return options.map((o) => {
+    const mapped = options.map((o) => {
       const opt = o as Record<string, unknown>;
       const estimate = String(opt.estimated_delivery ?? '');
       const days = estimate.match(/\d+/g)?.map(Number) ?? [];
@@ -599,6 +669,19 @@ export const aliexpressClient = {
         trackingAvailable: undefined,
       };
     });
+    try {
+      await prisma.aliExpressFreightQuote.upsert({
+        where: { productId_skuId_country: { productId, skuId, country } },
+        update: { options: mapped, quotedAt: new Date() },
+        create: { productId, skuId, country, options: mapped },
+      });
+    } catch (err) {
+      console.warn(
+        '[aliexpress/freight] gravação do cache falhou',
+        err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200),
+      );
+    }
+    return mapped;
   },
 
   /**
