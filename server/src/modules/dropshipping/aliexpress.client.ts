@@ -120,7 +120,7 @@ export interface AliExpressSearchProduct {
   rating?: string;
   /** Numeric AliExpress category id from the search payload. */
   categoryId?: string;
-  /** Category name in Portuguese, resolved via aliexpress.ds.category.get. */
+  /** Category name in Portuguese, resolved from the category tree (fallback: aliexpress.ds.category.get). */
   categoryName?: string | null;
 }
 
@@ -162,6 +162,18 @@ function parseCategoryNode(node: unknown): AliExpressCategoryNode | null {
     isLeaf: rec.isleaf === true || children.length === 0,
     children,
   };
+}
+
+/** Finds a category name by id anywhere in the tree (levels 1–4). */
+function findCategoryNameInTree(nodes: AliExpressCategoryNode[], id: string): string | null {
+  for (const node of nodes) {
+    if (node.id === id) return node.name;
+    if (node.children.length > 0) {
+      const found = findCategoryNameInTree(node.children, id);
+      if (found) return found;
+    }
+  }
+  return null;
 }
 
 function md5Hex(input: string): string {
@@ -342,36 +354,47 @@ export const aliexpressClient = {
 
   /**
    * Category name for one AliExpress category id, in Portuguese.
-   * Method aliexpress.ds.category.get (official docs, AE-Dropshipper):
-   * params categoryId + language ('pt' supported). Response:
-   * resp_result.result.categories[] { category_id, category_name,
-   * parent_category_id }. Cached per id. Returns null when the name cannot
-   * be resolved (e.g. the method is not covered by the app's permissions) —
+   * The `cateId` from text.search is often a comma-separated path
+   * ("18,100005371,201384511,200001973") — the leaf (last) id is the
+   * product's category. Resolution order: (1) the category tree
+   * (aliexpress.ds.category.tree.get, already proven to work for this app
+   * — the filter uses it — and cached for the process); (2) the direct
+   * lookup aliexpress.ds.category.get (params categoryId + language 'pt').
+   * Cached per leaf id. Returns null when the name cannot be resolved —
    * callers fall back to showing the raw id. Never throws for a lookup.
    */
   async getCategoryName(categoryId: string): Promise<string | null> {
-    const id = String(categoryId).trim();
+    const segments = String(categoryId).split(',').map((s) => s.trim()).filter(Boolean);
+    const id = segments[segments.length - 1] ?? '';
     if (!id) return null;
     if (categoryNameCache.has(id)) return categoryNameCache.get(id) ?? null;
     let name: string | null = null;
     try {
-      const raw = await this.call<Record<string, unknown>>('aliexpress.ds.category.get', {
-        categoryId: id,
-        language: 'pt',
-      });
-      const envelope = asRecord(raw.aliexpress_ds_category_get_response) ?? raw;
-      const respResult = asRecord(envelope.resp_result) ?? envelope;
-      const result = asRecord(respResult.result) ?? respResult;
-      const categories = toArray(result.categories, 'category');
-      const first = asRecord(categories[0]);
-      const found = first ? pickString(first, ['category_name', 'name']) : undefined;
-      if (found) name = found;
-    } catch (err) {
-      console.warn(
-        '[aliexpress/category] nome não resolvido para',
-        id,
-        err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200),
-      );
+      const tree = await this.getCategoryTree();
+      name = findCategoryNameInTree(tree, id);
+    } catch {
+      // Tree unavailable — fall through to the direct lookup.
+    }
+    if (!name) {
+      try {
+        const raw = await this.call<Record<string, unknown>>('aliexpress.ds.category.get', {
+          categoryId: id,
+          language: 'pt',
+        });
+        const envelope = asRecord(raw.aliexpress_ds_category_get_response) ?? raw;
+        const respResult = asRecord(envelope.resp_result) ?? envelope;
+        const result = asRecord(respResult.result) ?? respResult;
+        const categories = toArray(result.categories, 'category');
+        const first = asRecord(categories[0]);
+        const found = first ? pickString(first, ['category_name', 'name']) : undefined;
+        if (found) name = found;
+      } catch (err) {
+        console.warn(
+          '[aliexpress/category] nome não resolvido para',
+          id,
+          err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200),
+        );
+      }
     }
     categoryNameCache.set(id, name);
     return name;
@@ -416,10 +439,10 @@ export const aliexpressClient = {
   /**
    * Keyword search with products extracted server-side (same tolerant
    * parsing the admin page used to do client-side) plus each product's
-   * AliExpress category id and its Portuguese name (resolved via
-   * aliexpress.ds.category.get, cached; null when unresolvable). Returns
-   * `products: null` when the payload shape is not recognized, so the UI
-   * can fall back to showing the raw JSON.
+   * AliExpress category id and its Portuguese name (resolved from the
+   * category tree, fallback aliexpress.ds.category.get; cached; null when
+   * unresolvable). Returns `products: null` when the payload shape is not
+   * recognized, so the UI can fall back to showing the raw JSON.
    */
   async searchEnriched(
     keywords: string,
