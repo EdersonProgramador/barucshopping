@@ -107,6 +107,12 @@ function md5Hex(input: string): string {
   return crypto.createHash('md5').update(input, 'utf8').digest('hex').toUpperCase();
 }
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
 /**
  * Resolves the `session` token for ds.* calls. Prefers the stored OAuth token
  * (AliExpressAuth, id "default"); refreshes it when expired (the refresh
@@ -360,19 +366,70 @@ export const aliexpressClient = {
  * The old flat shape (product/skus/images/...) is kept as a fallback.
  */
 export function normalizeProduct(raw: Record<string, unknown>, fallbackId: string): AliExpressProduct {
-  const envelope = (raw.aliexpress_ds_product_get_response ?? {}) as Record<string, unknown>;
-  const result = (envelope.result ?? raw.result ?? raw) as Record<string, unknown>;
+  const toCents = (v: unknown): number => Math.round(Number(v ?? 0) * 100);
+
+  // The product.get payload arrives in one of several containers, depending
+  // on the API version: the TOP envelope (aliexpress_ds_product_get_response)
+  // with a nested `result`, the envelope itself holding the DTOs directly
+  // (as text.search does — no `result` wrapper), a bare `result`, or the
+  // payload itself. `result` may also arrive as a JSON string. Pick the
+  // first container that actually holds the DTOs (or the old flat shape).
+  const parseIfString = (v: unknown): unknown => {
+    if (typeof v === 'string') {
+      try {
+        return JSON.parse(v) as unknown;
+      } catch {
+        return v;
+      }
+    }
+    return v;
+  };
+  const dtoKeys = [
+    'ae_item_base_info_dto',
+    'ae_item_sku_info_dtos',
+    'ae_multimedia_info_dto',
+    'ae_store_info',
+    'ae_item_properties',
+  ];
+  const flatKeys = ['product', 'skus', 'title', 'subject', 'price'];
+  const hasDtoOrFlat = (c: unknown): boolean => {
+    const r = asRecord(c);
+    if (!r) return false;
+    return [...dtoKeys, ...flatKeys].some((k) => r[k] != null);
+  };
+  const envelope = parseIfString(raw.aliexpress_ds_product_get_response);
+  const candidates = [
+    parseIfString(asRecord(envelope)?.result),
+    envelope,
+    parseIfString(raw.result),
+    raw,
+  ];
+  const container = candidates.find((c) => hasDtoOrFlat(c));
+  if (!container) {
+    // Diagnostic, not a secret: only the top-level key names, so the next
+    // fix can target the real container instead of guessing.
+    const topKeys = Object.keys(raw).join(', ') || '(vazio)';
+    const envKeys = asRecord(envelope) ? Object.keys(asRecord(envelope) as Record<string, unknown>).join(', ') : '(sem envelope)';
+    throw new ApiError(
+      502,
+      `AliExpress product.get devolveu formato inesperado (chaves no topo: ${topKeys}; no envelope: ${envKeys})`,
+    );
+  }
+  const result = container as Record<string, unknown>;
   const p = (result.product ?? result) as Record<string, unknown>;
   const base = (result.ae_item_base_info_dto ?? {}) as Record<string, unknown>;
   const store = (result.ae_store_info ?? {}) as Record<string, unknown>;
   const media = (result.ae_multimedia_info_dto ?? {}) as Record<string, unknown>;
-  const toCents = (v: unknown): number => Math.round(Number(v ?? 0) * 100);
 
   const skusRaw = Array.isArray(result.ae_item_sku_info_dtos)
     ? result.ae_item_sku_info_dtos
-    : Array.isArray(p.skus)
-      ? p.skus
-      : [];
+    : Array.isArray(result.ae_item_sku_info_dto)
+      ? result.ae_item_sku_info_dto
+      : asRecord(result.ae_item_sku_info_dto)
+        ? [result.ae_item_sku_info_dto]
+        : Array.isArray(p.skus)
+          ? p.skus
+          : [];
   const skus: AliExpressProductSku[] = (skusRaw as unknown[]).map((s) => {
     const sku = s as Record<string, unknown>;
     return {
