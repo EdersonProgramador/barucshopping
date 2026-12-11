@@ -128,4 +128,26 @@ export const adminService = {
     });
     return data;
   },
+
+  // ---- AliExpress Dropshipping. A busca devolve o payload bruto da
+  // plataforma (o formato varia por versão da API); a tela extrai os
+  // produtos dele com tolerância e mostra o JSON bruto quando não reconhece
+  // a estrutura. Usa o token OAuth guardado no banco (sessão).
+  async aliexpressAuthStatus() {
+    const { data } = await api.get<{
+      authorized: boolean;
+      sellerId: string | null;
+      expiresAt: string | null;
+      expired: boolean;
+    }>('/admin/dropshipping/auth/status');
+    return data;
+  },
+
+  async aliexpressSearch(keywords: string, page = 1) {
+    const { data } = await api.post<unknown>('/admin/dropshipping/aliexpress/search', {
+      keywords,
+      page,
+    });
+    return data;
+  },
 };

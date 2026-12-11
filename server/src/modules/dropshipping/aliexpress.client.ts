@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
+import { prisma } from '../../lib/prisma';
 import { ApiError } from '../../utils/api-error';
 import { env } from '../../config/env';
+import { refreshAccessToken } from './aliexpress.auth';
 
 /**
  * AliExpress Open Platform — Dropshipping API client.
@@ -14,8 +16,12 @@ import { env } from '../../config/env';
  *   - `sign` = MD5(app_secret + sorted(key+value pairs) + app_secret), uppercase hex.
  *     Only the business parameters + the fixed system parameters take part in
  *     the signature; `sign` itself is excluded.
- *   - Order-scoped calls also carry `session` = the dropshipper access token
- *     (ALIEXPRESS_ACCESS_TOKEN), obtained via the OAuth flow in the App Console.
+ *   - Order-scoped calls also carry `session` = the dropshipper access token.
+ *     The session comes from the stored OAuth token (AliExpressAuth, id
+ *     "default", written by the callback in aliexpress.auth.ts) — refreshed
+ *     automatically when expired — with ALIEXPRESS_ACCESS_TOKEN (env) as a
+ *     manual fallback. The token endpoint's winning signature variant is
+ *     logged in Vercel as "[aliexpress/auth] token ... via <variant>".
  *
  * Method names used here are the Dropshipping (ds.*) surface. Verify the exact
  * method name / parameter list in the Open Platform API test tool before the
@@ -97,6 +103,35 @@ function md5Hex(input: string): string {
   return crypto.createHash('md5').update(input, 'utf8').digest('hex').toUpperCase();
 }
 
+/**
+ * Resolves the `session` token for ds.* calls. Prefers the stored OAuth token
+ * (AliExpressAuth, id "default"); refreshes it when expired (the refresh
+ * stores the new pair). Falls back to ALIEXPRESS_ACCESS_TOKEN (env) when the
+ * database has no token or the refresh fails. Returns null when no token is
+ * available anywhere — the call then proceeds without a session. Never logs
+ * or returns the token itself.
+ */
+async function getSessionToken(): Promise<string | null> {
+  try {
+    const auth = await prisma.aliExpressAuth.findUnique({ where: { id: 'default' } });
+    if (auth?.accessToken) {
+      const expired = auth.expiresAt ? auth.expiresAt.getTime() <= Date.now() + 60_000 : false;
+      if (!expired) return auth.accessToken;
+      if (auth.refreshToken) {
+        try {
+          const tokens = await refreshAccessToken(auth.refreshToken);
+          return tokens.access_token;
+        } catch {
+          // Refresh failed — fall through to the env fallback below.
+        }
+      }
+    }
+  } catch {
+    // Database unavailable — fall through to the env fallback below.
+  }
+  return env.ALIEXPRESS_ACCESS_TOKEN ?? null;
+}
+
 /** Builds the Open Platform signature. Exported for unit tests only. */
 export function signParams(appSecret: string, params: Record<string, string>): string {
   const sorted = Object.keys(params)
@@ -147,7 +182,8 @@ export const aliexpressClient = {
       v: '2.0',
       sign_method: 'md5',
     };
-    if (env.ALIEXPRESS_ACCESS_TOKEN) systemParams.session = env.ALIEXPRESS_ACCESS_TOKEN;
+    const session = await getSessionToken();
+    if (session) systemParams.session = session;
 
     const businessParams: Record<string, string> = {};
     for (const [k, v] of Object.entries(params)) businessParams[k] = String(v);
