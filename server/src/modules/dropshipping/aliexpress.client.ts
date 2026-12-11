@@ -347,8 +347,37 @@ export const aliexpressClient = {
       }),
     });
     const envelope = (raw.aliexpress_ds_freight_query_response ?? {}) as Record<string, unknown>;
-    const result = (envelope.result ?? raw.result ?? raw) as Record<string, unknown>;
-    const options = Array.isArray(result.delivery_options) ? result.delivery_options : [];
+    let result = (envelope.result ?? raw.result ?? raw) as Record<string, unknown>;
+    if (typeof result === 'string') {
+      try {
+        result = JSON.parse(result) as Record<string, unknown>;
+      } catch {
+        result = {};
+      }
+    }
+    // delivery_options may arrive wrapped in an object (same pattern as
+    // ae_item_sku_info_dtos in product.get): unwrap the first array inside.
+    let options: unknown[] = [];
+    const rawOptions = result.delivery_options;
+    if (Array.isArray(rawOptions)) {
+      options = rawOptions;
+    } else if (rawOptions && typeof rawOptions === 'object') {
+      const wrapped = Object.values(rawOptions as Record<string, unknown>).find((v) => Array.isArray(v));
+      options = Array.isArray(wrapped) ? wrapped : [];
+    }
+    if (options.length === 0) {
+      // Diagnostic only (keys/counts, no values/secrets): shows whether the
+      // platform returned no options or a shape we still don't read.
+      console.warn(
+        '[aliexpress/freight] sem opções',
+        JSON.stringify({
+          topKeys: Object.keys(raw),
+          envelopeKeys: Object.keys(envelope),
+          resultKeys: Object.keys(result),
+          deliveryOptionsType: Array.isArray(rawOptions) ? 'array' : typeof rawOptions,
+        }),
+      );
+    }
     return options.map((o) => {
       const opt = o as Record<string, unknown>;
       const estimate = String(opt.estimated_delivery ?? '');

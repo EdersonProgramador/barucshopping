@@ -110,7 +110,13 @@ export const dropshippingService = {
         aeProduct.skus[0].skuId,
         'BR',
       );
-    } catch {
+    } catch (err) {
+      // Diagnostic only: log the platform error code/message (no secrets)
+      // so a failed freight quote is distinguishable from "no delivery".
+      console.warn(
+        '[aliexpress/freight] cotação falhou',
+        err instanceof Error ? `${err.name}: ${err.message}`.slice(0, 300) : String(err).slice(0, 300),
+      );
       logistics = [];
     }
     const fastest = logistics.length > 0 ? [...logistics].sort((a, b) => a.deliveryDaysMax - b.deliveryDaysMax)[0] : undefined;
