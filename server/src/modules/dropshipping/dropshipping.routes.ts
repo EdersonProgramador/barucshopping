@@ -77,9 +77,14 @@ dropshippingRoutes.get('/auth/status', async (_req, res, next) => {
 // (categoryId do AliExpress). Usa o token OAuth guardado no banco (sessão),
 // com refresh automático.
 const aliexpressSearchSchema = z.object({
-  keywords: z.string().trim().min(1).max(200),
+  // keywords may be empty: keyWord is optional in text.search, and an empty
+  // keyword + categoryId browses the catalogue without typing (DSers-like).
+  keywords: z.string().trim().max(200).default(''),
   page: z.number().int().min(1).max(100).default(1),
   categoryId: z.string().trim().min(1).max(30).optional(),
+  // 'selection' (padrão) | 'recommend' (lista recommend do payload) |
+  // 'orders' (seleção ordenada por pedidos dentro da página).
+  mode: z.enum(['selection', 'recommend', 'orders']).optional(),
 });
 
 dropshippingRoutes.post(
@@ -88,7 +93,12 @@ dropshippingRoutes.post(
   async (req, res, next) => {
     try {
       res.json(
-        await aliexpressClient.searchEnriched(req.body.keywords, req.body.page, req.body.categoryId),
+        await aliexpressClient.searchEnriched(
+          req.body.keywords,
+          req.body.page,
+          req.body.categoryId,
+          req.body.mode ?? 'selection',
+        ),
       );
     } catch (err) {
       next(err);

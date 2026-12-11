@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import axios from 'axios';
 import { AlertTriangle, Copy, Download, Package, Search, X } from 'lucide-react';
@@ -27,7 +27,11 @@ type AliProduct = {
   categoryId?: string;
   /** Nome da categoria em português, quando resolvido pelo servidor. */
   categoryName?: string | null;
+  brand?: string;
+  storeName?: string;
 };
+
+type AliMode = 'selection' | 'recommend' | 'orders';
 
 type AliCategoryNode = {
   id: string;
@@ -147,7 +151,12 @@ function aliErrorMessage(error: unknown): string {
 }
 
 export default function AdminAliExpressPage() {
-  const [keywords, setKeywords] = useState('resistance band set');
+  // Começa vazio: a tela abre já puxando o catálogo (sem precisar digitar),
+  // igual ao DSers. Palavra-chave, marca e categoria refinam a navegação.
+  const [keywords, setKeywords] = useState('');
+  const [brand, setBrand] = useState('');
+  const [mode, setMode] = useState<AliMode>('selection');
+  const [page, setPage] = useState(1);
   const [products, setProducts] = useState<AliProduct[] | null>(null);
   const [totalCount, setTotalCount] = useState<number | null>(null);
   const [raw, setRaw] = useState<unknown>(null);
@@ -186,8 +195,8 @@ export default function AdminAliExpressPage() {
   });
 
   const search = useMutation({
-    mutationFn: (page: number) =>
-      adminService.aliexpressSearch(keywords.trim(), page, categoryL2 || categoryL1 || undefined),
+    mutationFn: (vars: { keywords: string; page: number; categoryId?: string; mode: AliMode }) =>
+      adminService.aliexpressSearch(vars.keywords, vars.page, vars.categoryId, vars.mode),
     onSuccess: (data) => {
       // Formato novo (servidor enriquecido): { products, totalCount, raw }.
       // Formato antigo (API sem o código novo): o payload bruto — extrai no
@@ -210,6 +219,29 @@ export default function AdminAliExpressPage() {
       toast.error(aliErrorMessage(error));
     },
   });
+
+  /** Dispara a navegação no catálogo com os filtros atuais (página 1, salvo indicação). */
+  function runSearch(overrides?: { page?: number; mode?: AliMode; categoryId?: string }) {
+    const nextPage = overrides?.page ?? 1;
+    const nextMode = overrides?.mode ?? mode;
+    const nextCategory =
+      overrides && 'categoryId' in overrides
+        ? overrides.categoryId
+        : categoryL2 || categoryL1 || undefined;
+    setPage(nextPage);
+    if (overrides?.mode) setMode(overrides.mode);
+    // Sem palavra-chave, a marca vira a busca (o text.search não tem filtro
+    // de marca próprio); com palavra-chave, a marca só filtra os cartões
+    // que trazem marca/loja no payload.
+    const kw = keywords.trim() || brand.trim();
+    search.mutate({ keywords: kw, page: nextPage, categoryId: nextCategory, mode: nextMode });
+  }
+
+  // Ao abrir a tela, já puxa a primeira página do catálogo — nada digitado.
+  useEffect(() => {
+    search.mutate({ keywords: '', page: 1, mode: 'selection' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const previewProduct = useMutation({
     mutationFn: (productId: string) => adminService.aliexpressPreview(productId),
@@ -244,11 +276,8 @@ export default function AdminAliExpressPage() {
   });
 
   function handleSearch() {
-    if (!keywords.trim()) {
-      toast.error('Digite uma palavra-chave para buscar no AliExpress');
-      return;
-    }
-    search.mutate(1);
+    // Navegar sem digitar é o comportamento padrão (catálogo/categoria/marca).
+    runSearch({ page: 1 });
   }
 
   function copyId(id: string) {
@@ -281,8 +310,10 @@ export default function AdminAliExpressPage() {
       <div>
         <h1 className="font-display text-2xl font-bold">AliExpress Dropshipping</h1>
         <p className="max-w-2xl text-sm text-muted-foreground">
-          Fonte internacional da loja. Busque produtos no catálogo de dropshipping do
-          AliExpress com o token da conta autorizada: cada resultado mostra a
+          Fonte internacional da loja. Navegue pelo catálogo de dropshipping do
+          AliExpress como no DSers: a tela já abre com produtos listados, sem
+          precisar digitar — use as categorias, as abas Recomendados/Mais
+          vendidos e o campo de marca para garimpar. Cada resultado mostra a
           categoria do produto e permite avaliar o vendedor (loja, avaliação,
           frete e score) antes de importar. O produto nasce inativo e só vai para
           a loja depois de revisado — nada é publicado por esta tela e nenhum
@@ -326,6 +357,27 @@ export default function AdminAliExpressPage() {
 
       <Card>
         <CardContent className="pt-6">
+          <div className="mb-4 flex flex-wrap gap-2" role="tablist" aria-label="Modo de navegação do catálogo">
+            {(
+              [
+                ['selection', 'Catálogo'],
+                ['recommend', 'Recomendados'],
+                ['orders', 'Mais vendidos'],
+              ] as Array<[AliMode, string]>
+            ).map(([value, label]) => (
+              <Button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={mode === value}
+                variant={mode === value ? 'primary' : 'outline'}
+                size="sm"
+                onClick={() => runSearch({ page: 1, mode: value })}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -335,11 +387,20 @@ export default function AdminAliExpressPage() {
           >
             <div className="min-w-64 flex-1">
               <Input
-                label="Buscar no AliExpress"
+                label="Buscar no AliExpress (opcional)"
                 value={keywords}
                 onChange={(e) => setKeywords(e.target.value)}
-                placeholder="Ex.: resistance band set"
-                hint="Palavra-chave em inglês, como no painel do AliExpress."
+                placeholder="Ex.: resistance band set — ou deixe vazio e navegue"
+                hint="Sem palavra-chave, a tela lista o catálogo da categoria escolhida."
+              />
+            </div>
+            <div className="min-w-48 flex-1">
+              <Input
+                label="Marca (opcional)"
+                value={brand}
+                onChange={(e) => setBrand(e.target.value)}
+                placeholder="Ex.: Philips, Xiaomi…"
+                hint="Sem palavra-chave, busca pela marca; com palavra-chave, filtra os cartões com marca/loja."
               />
             </div>
             {!aliCategories?.unavailable && (aliCategories?.categories?.length ?? 0) > 0 && (
@@ -386,6 +447,37 @@ export default function AdminAliExpressPage() {
               Buscar
             </Button>
           </form>
+          {!aliCategories?.unavailable && (aliCategories?.categories?.length ?? 0) > 0 && (
+            <div className="mt-4 flex flex-wrap gap-2" aria-label="Categorias do AliExpress">
+              <Button
+                type="button"
+                size="sm"
+                variant={categoryL1 === '' ? 'primary' : 'outline'}
+                onClick={() => {
+                  setCategoryL1('');
+                  setCategoryL2('');
+                  runSearch({ page: 1, categoryId: undefined });
+                }}
+              >
+                Todas as categorias
+              </Button>
+              {(aliCategories?.categories ?? []).map((category) => (
+                <Button
+                  key={category.id}
+                  type="button"
+                  size="sm"
+                  variant={categoryL1 === category.id ? 'primary' : 'outline'}
+                  onClick={() => {
+                    setCategoryL1(category.id);
+                    setCategoryL2('');
+                    runSearch({ page: 1, categoryId: category.id });
+                  }}
+                >
+                  {category.name}
+                </Button>
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
 
@@ -409,7 +501,18 @@ export default function AdminAliExpressPage() {
               : `${products.length} produto(s) nesta página`}
           </p>
           <div className="space-y-4">
-            {products.map((product) => {
+            {products
+              .filter((product) => {
+                // Com palavra-chave digitada, a marca filtra os cartões que
+                // trazem marca/loja (ou o nome no título). Sem palavra-chave,
+                // a marca já foi enviada como busca ao servidor.
+                if (!keywords.trim() || !brand.trim()) return true;
+                const needle = brand.trim().toLowerCase();
+                return [product.brand, product.storeName, product.title]
+                  .filter(Boolean)
+                  .some((v) => String(v).toLowerCase().includes(needle));
+              })
+              .map((product) => {
               const isImporting = importing?.id === product.id;
               return (
                 <Card key={product.id}>
@@ -453,6 +556,21 @@ export default function AdminAliExpressPage() {
                           {product.categoryName ?? (product.categoryId ? `AliExpress ${product.categoryId}` : 'não informada')}
                         </span>
                       </p>
+                      {(product.brand || product.storeName) && (
+                        <p className="mt-1 text-sm text-muted-foreground">
+                          {product.brand ? (
+                            <>
+                              Marca: <span className="font-medium text-foreground">{product.brand}</span>
+                            </>
+                          ) : null}
+                          {product.brand && product.storeName ? ' · ' : null}
+                          {product.storeName ? (
+                            <>
+                              Loja: <span className="font-medium text-foreground">{product.storeName}</span>
+                            </>
+                          ) : null}
+                        </p>
+                      )}
                       <p className="font-mono text-xs text-muted-foreground">ID: {product.id}</p>
 
                       <div className="mt-3 flex flex-wrap gap-2">
@@ -595,6 +713,27 @@ export default function AdminAliExpressPage() {
               );
             })}
           </div>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={page <= 1 || search.isPending}
+              onClick={() => runSearch({ page: page - 1 })}
+            >
+              Página anterior
+            </Button>
+            <span className="text-sm text-muted-foreground">Página {page}</span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={search.isPending || (totalCount != null && page * 20 >= totalCount) || products.length < 20}
+              onClick={() => runSearch({ page: page + 1 })}
+            >
+              Próxima página
+            </Button>
+          </div>
         </>
       ) : searched && products === null ? (
         <Card>
@@ -615,8 +754,8 @@ export default function AdminAliExpressPage() {
         !searched && (
           <EmptyState
             icon={Search}
-            title="Busque um produto no AliExpress"
-            description="Digite uma palavra-chave em inglês e veja os produtos com preço, pedidos e avaliação, antes de importar qualquer um."
+            title="Carregando o catálogo do AliExpress"
+            description="Os produtos aparecem aqui assim que a primeira página carrega — sem precisar digitar nada."
           />
         )
       )}

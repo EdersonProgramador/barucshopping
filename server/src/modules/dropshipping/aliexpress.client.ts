@@ -122,7 +122,20 @@ export interface AliExpressSearchProduct {
   categoryId?: string;
   /** Category name in Portuguese, resolved from the category tree (fallback: aliexpress.ds.category.get). */
   categoryName?: string | null;
+  /** Brand/store name when the search payload carries one (tolerant keys). */
+  brand?: string;
+  storeName?: string;
 }
+
+/**
+ * How the admin catalogue page lists products:
+ * - 'selection': the standard text.search list (selection_search_product)
+ * - 'recommend': the recommend_search_product list the same payload carries
+ *   (the DS Center "Recommend for You" feed), falling back to selection
+ * - 'orders': selection list re-sorted by orders within the page (the API
+ *   sortBy values are not verified live, so no invented enum is sent)
+ */
+export type AliExpressSearchMode = 'selection' | 'recommend' | 'orders';
 
 export interface AliExpressSearchResult {
   products: AliExpressSearchProduct[] | null;
@@ -378,8 +391,13 @@ export const aliexpressClient = {
    * rejects it with "The specified API Path is invalid" (verified live).
    */
   async searchProducts(keywords: string, page = 1, categoryId?: string): Promise<unknown> {
+    // keyWord is OPTIONAL in the official docs: omitting it browses the
+    // catalogue (optionally narrowed by categoryId) — the DSers-like
+    // "open and browse" mode. Verified shape only with a keyword so far;
+    // an empty-keyword call that errors surfaces as a normal API error.
+    const kw = keywords.trim();
     return this.call('aliexpress.ds.text.search', {
-      keyWord: keywords,
+      ...(kw ? { keyWord: kw } : {}),
       local: 'en_US',
       countryCode: 'BR',
       currency: 'BRL',
@@ -485,6 +503,7 @@ export const aliexpressClient = {
     keywords: string,
     page = 1,
     categoryId?: string,
+    mode: AliExpressSearchMode = 'selection',
   ): Promise<AliExpressSearchResult> {
     const raw = await this.searchProducts(keywords, page, categoryId);
     const root = asRecord(raw);
@@ -500,10 +519,13 @@ export const aliexpressClient = {
       list = productsObj;
     } else {
       const obj = asRecord(productsObj);
+      // 'recommend' mode prefers the recommend list the payload carries;
+      // every other mode keeps the selection list first (previous behavior).
       list =
-        obj?.selection_search_product ??
-        obj?.recommend_search_product ??
-        (obj ? Object.values(obj).find((v) => Array.isArray(v)) : undefined);
+        mode === 'recommend'
+          ? (obj?.recommend_search_product ?? obj?.selection_search_product)
+          : (obj?.selection_search_product ?? obj?.recommend_search_product) ??
+            (obj ? Object.values(obj).find((v) => Array.isArray(v)) : undefined);
     }
     if (!Array.isArray(list)) return { products: null, totalCount, raw };
     const extracted: AliExpressSearchProduct[] = list
@@ -524,9 +546,19 @@ export const aliexpressClient = {
           orders: pickString(item, ['orders', 'ordersCount', 'orders_count']),
           rating: pickString(item, ['evaluateRate', 'evaluate_rate', 'score']),
           categoryId: pickString(item, ['cateId', 'cate_id', 'categoryId', 'category_id']),
+          brand: pickString(item, ['brand', 'brandName', 'brand_name', 'trademark']),
+          storeName: pickString(item, ['storeName', 'store_name', 'shopName', 'shop_name', 'sellerName']),
         };
       })
       .filter((item): item is AliExpressSearchProduct => item !== null);
+    if (mode === 'orders') {
+      // Page-local sort by orders (descending); unparseable counts go last.
+      extracted.sort((a, b) => {
+        const na = Number(String(a.orders ?? '').replace(/[^\d.]/g, ''));
+        const nb = Number(String(b.orders ?? '').replace(/[^\d.]/g, ''));
+        return (Number.isFinite(nb) ? nb : -1) - (Number.isFinite(na) ? na : -1);
+      });
+    }
     // Resolve the distinct category ids to Portuguese names (cached; a
     // failure for one id only leaves that product without a name).
     const distinctIds = [...new Set(extracted.map((p) => p.categoryId).filter((c): c is string => Boolean(c)))];
