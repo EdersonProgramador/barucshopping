@@ -564,11 +564,18 @@ export const aliexpressClient = {
       options = Array.isArray(wrapped) ? wrapped : [];
     }
     if (options.length === 0) {
-      // Diagnostic only (keys/counts, no values/secrets): shows whether the
-      // platform returned no options or a shape we still don't read.
+      // Diagnostic only (platform status fields, no secrets): code/msg/success
+      // say WHY there are no options (e.g. no delivery to BR vs bad params);
+      // the keys show whether the shape is one we still don't read.
       console.warn(
         '[aliexpress/freight] sem opções',
         JSON.stringify({
+          productId,
+          skuId,
+          country,
+          code: result.code ?? null,
+          msg: typeof result.msg === 'string' ? result.msg.slice(0, 300) : (result.msg ?? null),
+          success: result.success ?? null,
           topKeys: Object.keys(raw),
           envelopeKeys: Object.keys(envelope),
           resultKeys: Object.keys(result),
