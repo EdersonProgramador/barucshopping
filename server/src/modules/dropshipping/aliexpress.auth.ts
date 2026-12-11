@@ -20,22 +20,30 @@ import { ApiError } from '../../utils/api-error';
  *   4. The stored token is then used as the `session` for ds.* API calls
  *      (see aliexpress.client.ts). It is NEVER logged or returned by an API.
  *
- * ⚠️ NOT YET VERIFIED LIVE: the exact token endpoint and parameter names
- * below follow the AliExpress Open Platform OAuth documentation pattern
- * (oauth.aliexpress.com/token, grant_type=authorization_code). Verify them
- * in the Open Platform API test tool before the first live authorization,
- * and fix this file if AliExpress expects a different endpoint/params.
- * Developer registration is still "Under Review" (2–5 business days from
- * 08/12/2026); the seller authorization step only works after approval.
+ * Token endpoints — VERIFIED 10/12/2026 against the official Open Platform
+ * authorization guide and a live-tested implementation guide for the
+ * Singapore gateway:
+ *   POST https://api-sg.aliexpress.com/rest/auth/token/create   (code -> tokens)
+ *   POST https://api-sg.aliexpress.com/rest/auth/token/refresh (refresh_token -> tokens)
+ * Form params: app_key, sign_method=sha256, timestamp (ms), code|refresh_token,
+ * sign. Signature: UPPERCASE(HEX(HMAC-SHA256(app_secret,
+ *   <path> + sorted(name+value pairs, `sign` excluded, empty values omitted)))).
+ * The app secret only signs the request — it is never sent as a parameter.
+ * The old TOP OAuth endpoint (https://oauth.aliexpress.com/token with
+ * grant_type/client_id/client_secret) does NOT work for this app: the live
+ * authorization uses api-sg, and oauth.aliexpress.com answered
+ * "param-appkey.not.exists" for it. Do not revert to it.
+ * Success response: top-level access_token/refresh_token/expires_in/
+ * refresh_expires_in/seller_id/user_id plus code "0". Online apps:
+ * access_token 30 days, refresh_token 180 days.
  *
  * TODO (security): encrypt accessToken/refreshToken at rest before going
  * live (see the TODO on the AliExpressAuth model in schema.prisma).
  */
 
-const TOKEN_URL = 'https://oauth.aliexpress.com/token';
-// The redirect_uri sent in the token exchange must match the one registered
-// for the app exactly.
-const REDIRECT_URI = 'https://barucshopping.com.br/api/dropshipping/aliexpress/callback';
+const TOKEN_BASE = 'https://api-sg.aliexpress.com/rest';
+const TOKEN_CREATE_PATH = '/auth/token/create';
+const TOKEN_REFRESH_PATH = '/auth/token/refresh';
 
 /** HMAC secret used to sign/verify the OAuth `state` value. */
 function stateSecret(): string {
@@ -76,12 +84,31 @@ export interface AliExpressTokenResponse {
   access_token: string;
   refresh_token?: string;
   expires_in?: number; // seconds until the access token expires
+  refresh_expires_in?: number; // seconds until the refresh token expires
   seller_id?: string;
   user_id?: string;
+  code?: string | number; // "0" on success
 }
 
-/** Exchanges an authorization code for tokens. Throws ApiError on failure. */
-export async function exchangeCodeForToken(code: string): Promise<AliExpressTokenResponse> {
+/**
+ * Signs a token-endpoint request: HMAC-SHA256 over the path prefix plus the
+ * sorted (name+value) pairs, `sign` itself excluded, empty values omitted.
+ * Uppercase hex, per the Singapore-gateway convention.
+ */
+function signTokenRequest(appSecret: string, path: string, params: Record<string, string>): string {
+  const keys = Object.keys(params)
+    .filter((k) => k !== 'sign' && params[k] !== '')
+    .sort();
+  const message = path + keys.map((k) => `${k}${params[k]}`).join('');
+  return crypto.createHmac('sha256', appSecret).update(message, 'utf8').digest('hex').toUpperCase();
+}
+
+/** Calls a token endpoint (create/refresh). Throws ApiError on failure. */
+async function callTokenEndpoint(
+  path: string,
+  field: 'code' | 'refresh_token',
+  value: string,
+): Promise<AliExpressTokenResponse> {
   const appKey = env.ALIEXPRESS_APP_KEY;
   const appSecret = env.ALIEXPRESS_APP_SECRET;
   if (!appKey || !appSecret) {
@@ -91,18 +118,20 @@ export async function exchangeCodeForToken(code: string): Promise<AliExpressToke
     );
   }
 
+  const params: Record<string, string> = {
+    app_key: appKey,
+    sign_method: 'sha256',
+    timestamp: String(Date.now()),
+    [field]: value,
+  };
+  params.sign = signTokenRequest(appSecret, path, params);
+
   let res: Response;
   try {
-    res = await fetch(TOKEN_URL, {
+    res = await fetch(`${TOKEN_BASE}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({
-        grant_type: 'authorization_code',
-        client_id: appKey,
-        client_secret: appSecret,
-        redirect_uri: REDIRECT_URI,
-        code,
-      }),
+      body: new URLSearchParams(params),
     });
   } catch (err) {
     throw new ApiError(502, `Falha de rede ao trocar código AliExpress: ${(err as Error).message}`);
@@ -113,12 +142,60 @@ export async function exchangeCodeForToken(code: string): Promise<AliExpressToke
   const json = (await res.json()) as Record<string, unknown>;
   if (typeof json.access_token !== 'string' || !json.access_token) {
     // Error payload only — never includes the code or any secret.
-    throw new ApiError(
-      502,
-      `AliExpress não retornou access_token: ${String(json.error_description ?? json.error ?? 'resposta inesperada')}`,
-    );
+    const errResp = json.error_response as Record<string, unknown> | undefined;
+    const detail =
+      (typeof json.msg === 'string' && json.msg) ||
+      (typeof json.message === 'string' && json.message) ||
+      (typeof json.error_description === 'string' && json.error_description) ||
+      (typeof json.error === 'string' && json.error) ||
+      (errResp && typeof errResp.msg === 'string' && errResp.msg) ||
+      (errResp && typeof errResp.code === 'string' && errResp.code) ||
+      'resposta inesperada';
+    const code = json.code !== undefined ? ` (code ${String(json.code)})` : '';
+    throw new ApiError(502, `AliExpress não retornou access_token: ${detail}${code}`);
   }
   return json as unknown as AliExpressTokenResponse;
+}
+
+/** Exchanges an authorization code for tokens. Throws ApiError on failure. */
+export async function exchangeCodeForToken(code: string): Promise<AliExpressTokenResponse> {
+  return callTokenEndpoint(TOKEN_CREATE_PATH, 'code', code);
+}
+
+/** Persists tokens (single row, id "default"). Never logs the tokens. */
+async function storeTokens(tokens: AliExpressTokenResponse): Promise<{
+  expiresAt: Date | null;
+  sellerId: string | null;
+}> {
+  const expiresAt = tokens.expires_in ? new Date(Date.now() + tokens.expires_in * 1000) : null;
+  const sellerId = tokens.seller_id ?? tokens.user_id ?? null;
+  await prisma.aliExpressAuth.upsert({
+    where: { id: 'default' },
+    update: {
+      accessToken: tokens.access_token,
+      refreshToken: tokens.refresh_token ?? null,
+      expiresAt,
+      sellerId,
+    },
+    create: {
+      id: 'default',
+      accessToken: tokens.access_token,
+      refreshToken: tokens.refresh_token ?? null,
+      expiresAt,
+      sellerId,
+    },
+  });
+  return { expiresAt, sellerId };
+}
+
+/**
+ * Refreshes the access token with a refresh token and stores the new pair.
+ * Throws ApiError on failure; the previous stored tokens are left untouched.
+ */
+export async function refreshAccessToken(refreshToken: string): Promise<AliExpressTokenResponse> {
+  const tokens = await callTokenEndpoint(TOKEN_REFRESH_PATH, 'refresh_token', refreshToken);
+  await storeTokens(tokens);
+  return tokens;
 }
 
 /**
@@ -144,25 +221,7 @@ export async function handleAliExpressCallback(query: {
   }
 
   const tokens = await exchangeCodeForToken(query.code);
-  const expiresAt = tokens.expires_in ? new Date(Date.now() + tokens.expires_in * 1000) : null;
-  const sellerId = tokens.seller_id ?? tokens.user_id ?? null;
-
-  await prisma.aliExpressAuth.upsert({
-    where: { id: 'default' },
-    update: {
-      accessToken: tokens.access_token,
-      refreshToken: tokens.refresh_token ?? null,
-      expiresAt,
-      sellerId,
-    },
-    create: {
-      id: 'default',
-      accessToken: tokens.access_token,
-      refreshToken: tokens.refresh_token ?? null,
-      expiresAt,
-      sellerId,
-    },
-  });
+  const { expiresAt, sellerId } = await storeTokens(tokens);
 
   // Log only that auth succeeded — never tokens, codes or secrets.
   console.log(`✅ AliExpress OAuth: vendedor autorizado (sellerId=${sellerId ?? 'n/d'}, expira em ${expiresAt?.toISOString() ?? 'n/d'})`);
