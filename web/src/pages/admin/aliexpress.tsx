@@ -58,6 +58,81 @@ function ScoreBadge({ score }: { score: number }) {
   return <Badge variant={variant}>Score do fornecedor: {score}/100</Badge>;
 }
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function pickString(obj: Record<string, unknown>, keys: string[]): string | undefined {
+  for (const key of keys) {
+    const value = obj[key];
+    if (typeof value === 'string' && value.trim()) return value;
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  }
+  return undefined;
+}
+
+/**
+ * Extração no cliente, usada SÓ como fallback quando a API ainda é a versão
+ * antiga (sem o formato enriquecido): a tela nova espera
+ * { products, totalCount, raw } e a API antiga devolve o payload bruto.
+ * Sem este fallback, a busca quebra a página inteira quando front e API
+ * estão desencontrados (visto ao vivo em 11/12 ~00:11). A extração é a mesma
+ * que a tela antiga fazia; o servidor continua sendo a fonte preferida.
+ */
+function extractProducts(raw: unknown): AliProduct[] | null {
+  const root = asRecord(raw);
+  if (!root) return null;
+  const envelope = asRecord(root.aliexpress_ds_text_search_response);
+  const result = envelope ?? asRecord(root.result) ?? root;
+  const data = asRecord(result.data) ?? result;
+  const productsObj = data.products;
+  let list: unknown;
+  if (Array.isArray(productsObj)) {
+    list = productsObj;
+  } else {
+    const obj = asRecord(productsObj);
+    list =
+      obj?.selection_search_product ??
+      obj?.recommend_search_product ??
+      (obj ? Object.values(obj).find((v) => Array.isArray(v)) : undefined);
+  }
+  if (!Array.isArray(list)) return null;
+  return list
+    .map((item) => asRecord(item))
+    .filter((item): item is Record<string, unknown> => item !== null)
+    .map((item): AliProduct | null => {
+      const id = pickString(item, ['itemId', 'item_id', 'product_id', 'productId', 'id']);
+      const title = pickString(item, ['title', 'subject', 'product_title', 'productTitle']);
+      if (!id || !title) return null;
+      const priceFormat = pickString(item, ['salePriceFormat', 'sale_price_format']);
+      const priceValue = pickString(item, ['salePrice', 'sale_price', 'price', 'targetSalePrice']);
+      const priceCurrency = pickString(item, ['salePriceCurrency', 'sale_price_currency']);
+      const product: AliProduct = {
+        id,
+        title,
+        price: priceFormat ?? (priceValue ? `${priceValue}${priceCurrency ? ` ${priceCurrency}` : ''}` : undefined),
+        image: pickString(item, ['itemMainPic', 'item_main_pic', 'product_main_image_url', 'image', 'main_image']),
+        orders: pickString(item, ['orders', 'ordersCount', 'orders_count']),
+        rating: pickString(item, ['evaluateRate', 'evaluate_rate', 'score']),
+        categoryId: pickString(item, ['cateId', 'cate_id', 'categoryId', 'category_id']),
+      };
+      return product;
+    })
+    .filter((item): item is AliProduct => item !== null);
+}
+
+function extractTotalCount(raw: unknown): number | null {
+  const root = asRecord(raw);
+  if (!root) return null;
+  const envelope = asRecord(root.aliexpress_ds_text_search_response);
+  const result = envelope ?? asRecord(root.result) ?? root;
+  const data = asRecord(result.data);
+  const total = data?.totalCount;
+  return typeof total === 'number' ? total : null;
+}
+
 /** Mensagens claras para os erros que a tela do AliExpress pode devolver. */
 function aliErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
@@ -114,9 +189,17 @@ export default function AdminAliExpressPage() {
     mutationFn: (page: number) =>
       adminService.aliexpressSearch(keywords.trim(), page, categoryL2 || categoryL1 || undefined),
     onSuccess: (data) => {
-      setRaw(data.raw);
-      setProducts(data.products);
-      setTotalCount(data.totalCount);
+      // Formato novo (servidor enriquecido): { products, totalCount, raw }.
+      // Formato antigo (API sem o código novo): o payload bruto — extrai no
+      // cliente para a busca não quebrar quando front e API desencontram.
+      setRaw(data.raw ?? data);
+      if (Array.isArray(data.products)) {
+        setProducts(data.products);
+        setTotalCount(data.totalCount);
+      } else {
+        setProducts(extractProducts(data));
+        setTotalCount(extractTotalCount(data));
+      }
       setSearched(true);
       setLastError(null);
       setPreview(null);
