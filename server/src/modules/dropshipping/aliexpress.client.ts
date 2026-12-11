@@ -114,23 +114,32 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 /**
- * Normalizes a list field that the DS API returns in any of three shapes:
- * a real array, a single object, or a JSON-encoded string (the API returns
- * some fields as strings containing JSON — e.g. sub_product_id arrives as
- * '{"US":...}'). Verified live: ae_item_sku_info_dtos is NOT an array.
+ * Normalizes a list field that the DS API returns in any of these shapes:
+ * a real array, a single object, a JSON-encoded string, or wrapped in an
+ * object whose single key is the singular type name — e.g.
+ * ae_item_sku_info_dtos = { ae_item_sku_info_d_t_o: [...] }.
+ * Verified live 2026-12-10: the SKU field is exactly that wrapper object.
  */
-function toArray(value: unknown): unknown[] {
+function toArray(value: unknown, wrapperKey?: string): unknown[] {
   if (Array.isArray(value)) return value;
   if (typeof value === 'string') {
     try {
-      const parsed = JSON.parse(value) as unknown;
-      if (Array.isArray(parsed)) return parsed;
-      return parsed != null ? [parsed] : [];
+      return toArray(JSON.parse(value) as unknown, wrapperKey);
     } catch {
       return [];
     }
   }
-  if (value != null && typeof value === 'object') return [value];
+  if (value != null && typeof value === 'object') {
+    const rec = value as Record<string, unknown>;
+    if (wrapperKey && rec[wrapperKey] !== undefined) {
+      return toArray(rec[wrapperKey], wrapperKey);
+    }
+    const keys = Object.keys(rec);
+    if (keys.length === 1 && rec[keys[0]] != null && typeof rec[keys[0]] === 'object') {
+      return toArray(rec[keys[0]], wrapperKey);
+    }
+    return [value];
+  }
   return [];
 }
 
@@ -416,7 +425,23 @@ export const aliexpressClient = {
  * The old flat shape (product/skus/images/...) is kept as a fallback.
  */
 export function normalizeProduct(raw: Record<string, unknown>, fallbackId: string): AliExpressProduct {
-  const toCents = (v: unknown): number => Math.round(Number(v ?? 0) * 100);
+  // Prices may arrive as numbers, plain strings ("9.45") or formatted
+  // strings ("R$ 9,45", "1.234,56"); strip currency marks and normalize
+  // the decimal separator before converting.
+  const toCents = (v: unknown): number => {
+    if (typeof v === 'number') return Math.round((Number.isFinite(v) ? v : 0) * 100);
+    if (typeof v === 'string') {
+      let s = v.trim().replace(/[^\d.,-]/g, '');
+      if (/,\d{1,2}$/.test(s)) {
+        s = s.replace(/\./g, '').replace(',', '.');
+      } else {
+        s = s.replace(/,/g, '');
+      }
+      const n = Number(s);
+      return Math.round((Number.isFinite(n) ? n : 0) * 100);
+    }
+    return 0;
+  };
 
   // The product.get payload arrives in one of several containers, depending
   // on the API version: the TOP envelope (aliexpress_ds_product_get_response)
@@ -473,6 +498,7 @@ export function normalizeProduct(raw: Record<string, unknown>, fallbackId: strin
 
   const skusRaw = toArray(
     result.ae_item_sku_info_dtos ?? result.ae_item_sku_info_dto ?? p.skus,
+    'ae_item_sku_info_d_t_o',
   );
   const skus: AliExpressProductSku[] = (skusRaw as unknown[]).map((s) => {
     const sku = s as Record<string, unknown>;
