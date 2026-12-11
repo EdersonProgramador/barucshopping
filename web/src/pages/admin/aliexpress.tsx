@@ -38,23 +38,34 @@ function pickString(obj: Record<string, unknown>, keys: string[]): string | unde
 
 /**
  * Extrai os produtos do payload bruto de aliexpress.ds.text.search (docs
- * oficiais, AE-Dropshipper): { code, msg, data: { totalCount, products:
- * [{ itemId, title, itemMainPic, salePrice, salePriceCurrency,
- * salePriceFormat, orders, evaluateRate, ... }] } }, possivelmente dentro do
- * envelope TOP aliexpress_ds_text_search_response.result. O formato varia por
- * versão da API, então tenta os envelopes conhecidos. Devolve null quando não
- * reconhece a estrutura (a tela mostra o JSON bruto) e lista vazia quando
- * reconhece a estrutura mas não há produtos. itemId é o identificador do
- * produto (não há "product_id" na busca).
+ * oficiais, AE-Dropshipper; formato real verificado ao vivo): envelope
+ * aliexpress_ds_text_search_response { code, data: { totalCount, products:
+ * { selection_search_product: [{ itemId, title, itemMainPic, salePrice,
+ * salePriceCurrency, salePriceFormat, orders, evaluateRate, ... }] } } }.
+ * Os produtos vêm aninhados em products.selection_search_product (array
+ * dentro do objeto products), não como array direto — e pode haver também
+ * recommend_search_product. Devolve null quando não reconhece a estrutura
+ * (a tela mostra o JSON bruto) e lista vazia quando reconhece a estrutura
+ * mas não há produtos. itemId é o identificador do produto (não há
+ * "product_id" na busca).
  */
 function extractProducts(raw: unknown): AliProduct[] | null {
   const root = asRecord(raw);
   if (!root) return null;
   const envelope = asRecord(root.aliexpress_ds_text_search_response);
-  const result = asRecord(envelope?.result) ?? asRecord(root.result) ?? root;
+  const result = envelope ?? asRecord(root.result) ?? root;
   const data = asRecord(result.data) ?? result;
-  const list =
-    data.products ?? data.items ?? data.list ?? (Array.isArray(data) ? data : undefined);
+  const productsObj = data.products;
+  let list: unknown;
+  if (Array.isArray(productsObj)) {
+    list = productsObj;
+  } else {
+    const obj = asRecord(productsObj);
+    list =
+      obj?.selection_search_product ??
+      obj?.recommend_search_product ??
+      (obj ? Object.values(obj).find((v) => Array.isArray(v)) : undefined);
+  }
   if (!Array.isArray(list)) return null;
   return list
     .map((item) => asRecord(item))
