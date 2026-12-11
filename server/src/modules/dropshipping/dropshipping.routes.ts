@@ -70,12 +70,16 @@ dropshippingRoutes.get('/auth/status', async (_req, res, next) => {
 });
 
 // Busca no catálogo DS do AliExpress (método aliexpress.ds.text.search).
-// Devolve o payload bruto da plataforma — o formato da resposta varia por
-// versão da API e a tela do painel extrai os produtos dele com tolerância.
-// Usa o token OAuth guardado no banco (sessão), com refresh automático.
+// Devolve os produtos extraídos no servidor, cada um com a categoria do
+// AliExpress (id + nome em português, via aliexpress.ds.category.get) e o
+// total de resultados — mais o payload bruto para a tela mostrar quando o
+// formato não for reconhecido. Aceita um filtro opcional por categoria
+// (categoryId do AliExpress). Usa o token OAuth guardado no banco (sessão),
+// com refresh automático.
 const aliexpressSearchSchema = z.object({
   keywords: z.string().trim().min(1).max(200),
   page: z.number().int().min(1).max(100).default(1),
+  categoryId: z.string().trim().min(1).max(30).optional(),
 });
 
 dropshippingRoutes.post(
@@ -83,12 +87,40 @@ dropshippingRoutes.post(
   validate({ body: aliexpressSearchSchema }),
   async (req, res, next) => {
     try {
-      res.json(await aliexpressClient.searchProducts(req.body.keywords, req.body.page));
+      res.json(
+        await aliexpressClient.searchEnriched(req.body.keywords, req.body.page, req.body.categoryId),
+      );
     } catch (err) {
       next(err);
     }
   },
 );
+
+// Árvore de categorias do AliExpress (método aliexpress.ds.category.tree.get)
+// para o filtro da busca. Quando a API de categorias não está disponível
+// (ex.: fora das permissões do app), devolve unavailable: true e a tela
+// esconde o filtro — a busca continua funcionando sem ele.
+dropshippingRoutes.get('/aliexpress/categories', async (_req, res, next) => {
+  try {
+    res.json({ categories: await aliexpressClient.getCategoryTree(), unavailable: false });
+  } catch (err) {
+    console.warn(
+      '[aliexpress/categories] indisponível',
+      err instanceof Error ? err.message.slice(0, 300) : String(err).slice(0, 300),
+    );
+    res.json({ categories: [], unavailable: true });
+  }
+});
+
+// Avaliação do vendedor ANTES de importar: dados da loja, score do
+// fornecedor e cotação de frete — sem criar produto nem escrever no banco.
+dropshippingRoutes.get('/aliexpress/product/:id/preview', async (req, res, next) => {
+  try {
+    res.json(await dropshippingService.previewAliExpressProduct(req.params.id));
+  } catch (err) {
+    next(err);
+  }
+});
 
 dropshippingRoutes.get('/suppliers', async (_req, res, next) => {
   try {

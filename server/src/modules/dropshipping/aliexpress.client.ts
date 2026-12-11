@@ -103,6 +103,67 @@ export interface AliExpressOrderResult {
   carrier?: string;
 }
 
+export interface AliExpressCategoryNode {
+  id: string;
+  name: string;
+  level: number;
+  isLeaf: boolean;
+  children: AliExpressCategoryNode[];
+}
+
+export interface AliExpressSearchProduct {
+  id: string;
+  title: string;
+  price?: string;
+  image?: string;
+  orders?: string;
+  rating?: string;
+  /** Numeric AliExpress category id from the search payload. */
+  categoryId?: string;
+  /** Category name in Portuguese, resolved via aliexpress.ds.category.get. */
+  categoryName?: string | null;
+}
+
+export interface AliExpressSearchResult {
+  products: AliExpressSearchProduct[] | null;
+  totalCount: number | null;
+  raw: unknown;
+}
+
+// --- Category name/tree caches (process-lifetime; a miss just re-calls) ---
+const categoryNameCache = new Map<string, string | null>();
+let categoryTreeCache: AliExpressCategoryNode[] | null = null;
+let categoryTreeFailed = false;
+
+function pickString(obj: Record<string, unknown>, keys: string[]): string | undefined {
+  for (const key of keys) {
+    const value = obj[key];
+    if (typeof value === 'string' && value.trim()) return value;
+    if (typeof value === 'number' && Number.isFinite(value)) return String(value);
+  }
+  return undefined;
+}
+
+/** Parses one raw tree node (level/name/id/isleaf/children) recursively. */
+function parseCategoryNode(node: unknown): AliExpressCategoryNode | null {
+  const rec = asRecord(node);
+  if (!rec) return null;
+  const id = pickString(rec, ['id', 'category_id']);
+  const name = pickString(rec, ['name', 'category_name']);
+  if (!id || !name) return null;
+  const childrenRaw = rec.children;
+  const children = Array.isArray(childrenRaw)
+    ? childrenRaw.map(parseCategoryNode).filter((n): n is AliExpressCategoryNode => n !== null)
+    : [];
+  return {
+    id,
+    name,
+    level: typeof rec.level === 'number' ? rec.level : 0,
+    isLeaf: rec.isleaf === true || children.length === 0,
+    children,
+  };
+}
+
 function md5Hex(input: string): string {
   return crypto.createHash('md5').update(input, 'utf8').digest('hex').toUpperCase();
 }
@@ -267,7 +328,7 @@ export const aliexpressClient = {
    * The old name aliexpress.ds.product.search does not exist — the gateway
    * rejects it with "The specified API Path is invalid" (verified live).
    */
-  async searchProducts(keywords: string, page = 1): Promise<unknown> {
+  async searchProducts(keywords: string, page = 1, categoryId?: string): Promise<unknown> {
     return this.call('aliexpress.ds.text.search', {
       keyWord: keywords,
       local: 'en_US',
@@ -275,7 +336,150 @@ export const aliexpressClient = {
       currency: 'BRL',
       pageIndex: page,
       pageSize: 20,
+      ...(categoryId ? { categoryId } : {}),
     });
+  },
+
+  /**
+   * Category name for one AliExpress category id, in Portuguese.
+   * Method aliexpress.ds.category.get (official docs, AE-Dropshipper):
+   * params categoryId + language ('pt' supported). Response:
+   * resp_result.result.categories[] { category_id, category_name,
+   * parent_category_id }. Cached per id. Returns null when the name cannot
+   * be resolved (e.g. the method is not covered by the app's permissions) —
+   * callers fall back to showing the raw id. Never throws for a lookup.
+   */
+  async getCategoryName(categoryId: string): Promise<string | null> {
+    const id = String(categoryId).trim();
+    if (!id) return null;
+    if (categoryNameCache.has(id)) return categoryNameCache.get(id) ?? null;
+    let name: string | null = null;
+    try {
+      const raw = await this.call<Record<string, unknown>>('aliexpress.ds.category.get', {
+        categoryId: id,
+        language: 'pt',
+      });
+      const envelope = asRecord(raw.aliexpress_ds_category_get_response) ?? raw;
+      const respResult = asRecord(envelope.resp_result) ?? envelope;
+      const result = asRecord(respResult.result) ?? respResult;
+      const categories = toArray(result.categories, 'category');
+      const first = asRecord(categories[0]);
+      const found = first ? pickString(first, ['category_name', 'name']) : undefined;
+      if (found) name = found;
+    } catch (err) {
+      console.warn(
+        '[aliexpress/category] nome não resolvido para',
+        id,
+        err instanceof Error ? err.message.slice(0, 200) : String(err).slice(0, 200),
+      );
+    }
+    categoryNameCache.set(id, name);
+    return name;
+  },
+
+  /**
+   * Full AliExpress category tree (levels 1–4) with names in Portuguese.
+   * Method aliexpress.ds.category.tree.get (official docs, AE-Dropshipper):
+   * single required param `lang`; the response `result` is a JSON string
+   * with nested nodes { level, name, id, isleaf, children }. Tries 'pt_BR'
+   * first, then 'en_US'. Cached for the process lifetime. Throws when both
+   * attempts fail — the route turns that into "unavailable" for the UI.
+   */
+  async getCategoryTree(): Promise<AliExpressCategoryNode[]> {
+    if (categoryTreeCache) return categoryTreeCache;
+    if (categoryTreeFailed) throw new ApiError(502, 'Árvore de categorias do AliExpress indisponível');
+    let lastErr: unknown = null;
+    for (const lang of ['pt_BR', 'en_US']) {
+      try {
+        const raw = await this.call<Record<string, unknown>>('aliexpress.ds.category.tree.get', { lang });
+        const envelope = asRecord(raw.aliexpress_ds_category_tree_get_response) ?? raw;
+        const resultRaw = envelope.result ?? raw.result;
+        const parsed: unknown =
+          typeof resultRaw === 'string' ? JSON.parse(resultRaw) : resultRaw;
+        const nodes = toArray(parsed)
+          .map(parseCategoryNode)
+          .filter((n): n is AliExpressCategoryNode => n !== null);
+        if (nodes.length === 0) throw new Error('árvore vazia');
+        categoryTreeCache = nodes;
+        return nodes;
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    categoryTreeFailed = true;
+    throw new ApiError(
+      502,
+      `Não foi possível carregar a árvore de categorias do AliExpress: ${lastErr instanceof Error ? lastErr.message.slice(0, 200) : 'erro desconhecido'}`,
+    );
+  },
+
+  /**
+   * Keyword search with products extracted server-side (same tolerant
+   * parsing the admin page used to do client-side) plus each product's
+   * AliExpress category id and its Portuguese name (resolved via
+   * aliexpress.ds.category.get, cached; null when unresolvable). Returns
+   * `products: null` when the payload shape is not recognized, so the UI
+   * can fall back to showing the raw JSON.
+   */
+  async searchEnriched(
+    keywords: string,
+    page = 1,
+    categoryId?: string,
+  ): Promise<AliExpressSearchResult> {
+    const raw = await this.searchProducts(keywords, page, categoryId);
+    const root = asRecord(raw);
+    if (!root) return { products: null, totalCount: null, raw };
+    const envelope = asRecord(root.aliexpress_ds_text_search_response);
+    const result = envelope ?? asRecord(root.result) ?? root;
+    const data = asRecord(result.data) ?? result;
+    const total = asRecord(result.data)?.totalCount;
+    const totalCount = typeof total === 'number' ? total : null;
+    const productsObj = data.products;
+    let list: unknown;
+    if (Array.isArray(productsObj)) {
+      list = productsObj;
+    } else {
+      const obj = asRecord(productsObj);
+      list =
+        obj?.selection_search_product ??
+        obj?.recommend_search_product ??
+        (obj ? Object.values(obj).find((v) => Array.isArray(v)) : undefined);
+    }
+    if (!Array.isArray(list)) return { products: null, totalCount, raw };
+    const extracted: AliExpressSearchProduct[] = list
+      .map((item) => asRecord(item))
+      .filter((item): item is Record<string, unknown> => item !== null)
+      .map((item): AliExpressSearchProduct | null => {
+        const id = pickString(item, ['itemId', 'item_id', 'product_id', 'productId', 'id']);
+        const title = pickString(item, ['title', 'subject', 'product_title', 'productTitle']);
+        if (!id || !title) return null;
+        const priceFormat = pickString(item, ['salePriceFormat', 'sale_price_format']);
+        const priceValue = pickString(item, ['salePrice', 'sale_price', 'price', 'targetSalePrice']);
+        const priceCurrency = pickString(item, ['salePriceCurrency', 'sale_price_currency']);
+        return {
+          id,
+          title,
+          price: priceFormat ?? (priceValue ? `${priceValue}${priceCurrency ? ` ${priceCurrency}` : ''}` : undefined),
+          image: pickString(item, ['itemMainPic', 'item_main_pic', 'product_main_image_url', 'image', 'main_image']),
+          orders: pickString(item, ['orders', 'ordersCount', 'orders_count']),
+          rating: pickString(item, ['evaluateRate', 'evaluate_rate', 'score']),
+          categoryId: pickString(item, ['cateId', 'cate_id', 'categoryId', 'category_id']),
+        };
+      })
+      .filter((item): item is AliExpressSearchProduct => item !== null);
+    // Resolve the distinct category ids to Portuguese names (cached; a
+    // failure for one id only leaves that product without a name).
+    const distinctIds = [...new Set(extracted.map((p) => p.categoryId).filter((c): c is string => Boolean(c)))];
+    const names = new Map<string, string | null>();
+    await Promise.all(
+      distinctIds.map(async (cid) => {
+        names.set(cid, await this.getCategoryName(cid));
+      }),
+    );
+    for (const product of extracted) {
+      if (product.categoryId) product.categoryName = names.get(product.categoryId) ?? null;
+    }
+    return { products: extracted, totalCount, raw };
   },
 
   async getProduct(productId: string): Promise<AliExpressProduct> {
@@ -287,35 +491,6 @@ export const aliexpressClient = {
       target_currency: 'BRL',
       target_language: 'pt',
     });
-    // TEMPORARY diagnostic (remove after the SKU issue is solved): log only
-    // the response STRUCTURE — key names, DTO presence and SKU count — never
-    // tokens or secrets (the response carries none; it is catalog data).
-    try {
-      const envelope = asRecord(raw.aliexpress_ds_product_get_response);
-      const result = asRecord(envelope?.result) ?? asRecord(raw.result);
-      const skuField = result?.ae_item_sku_info_dtos;
-      console.log(
-        '[aliexpress/product.get]',
-        JSON.stringify({
-          productId,
-          topKeys: Object.keys(raw),
-          envelopeKeys: envelope ? Object.keys(envelope) : null,
-          resultKeys: result ? Object.keys(result) : null,
-          hasSkuArray: Array.isArray(skuField),
-          skuType: typeof skuField,
-          skuCount: Array.isArray(skuField) ? skuField.length : null,
-          skuPreview:
-            typeof skuField === 'string'
-              ? skuField.slice(0, 200)
-              : skuField != null && typeof skuField === 'object'
-                ? Object.keys(skuField as Record<string, unknown>).slice(0, 10)
-                : null,
-          converter: (result?.product_id_converter_result ?? null) as unknown,
-        }),
-      );
-    } catch {
-      // Logging must never break the import.
-    }
     return normalizeProduct(raw, productId);
   },
 
@@ -347,8 +522,37 @@ export const aliexpressClient = {
       }),
     });
     const envelope = (raw.aliexpress_ds_freight_query_response ?? {}) as Record<string, unknown>;
-    const result = (envelope.result ?? raw.result ?? raw) as Record<string, unknown>;
-    const options = Array.isArray(result.delivery_options) ? result.delivery_options : [];
+    let result = (envelope.result ?? raw.result ?? raw) as Record<string, unknown>;
+    if (typeof result === 'string') {
+      try {
+        result = JSON.parse(result) as Record<string, unknown>;
+      } catch {
+        result = {};
+      }
+    }
+    // delivery_options may arrive wrapped in an object (same pattern as
+    // ae_item_sku_info_dtos in product.get): unwrap the first array inside.
+    let options: unknown[] = [];
+    const rawOptions = result.delivery_options;
+    if (Array.isArray(rawOptions)) {
+      options = rawOptions;
+    } else if (rawOptions && typeof rawOptions === 'object') {
+      const wrapped = Object.values(rawOptions as Record<string, unknown>).find((v) => Array.isArray(v));
+      options = Array.isArray(wrapped) ? wrapped : [];
+    }
+    if (options.length === 0) {
+      // Diagnostic only (keys/counts, no values/secrets): shows whether the
+      // platform returned no options or a shape we still don't read.
+      console.warn(
+        '[aliexpress/freight] sem opções',
+        JSON.stringify({
+          topKeys: Object.keys(raw),
+          envelopeKeys: Object.keys(envelope),
+          resultKeys: Object.keys(result),
+          deliveryOptionsType: Array.isArray(rawOptions) ? 'array' : typeof rawOptions,
+        }),
+      );
+    }
     return options.map((o) => {
       const opt = o as Record<string, unknown>;
       const estimate = String(opt.estimated_delivery ?? '');
