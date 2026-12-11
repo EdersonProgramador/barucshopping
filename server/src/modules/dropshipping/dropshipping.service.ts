@@ -98,7 +98,21 @@ export const dropshippingService = {
       throw ApiError.badRequest('Produto do AliExpress sem variações (SKU) — não é possível importar');
     }
 
-    const logistics = await aliexpressClient.getLogisticsOptions(input.aliexpressProductId, 'BR');
+    // Freight quote is best-effort: if the freight method fails (no delivery
+    // to Brazil for this SKU, API error), the import continues without a
+    // delivery estimate — the score notes it and the result warns. Blocking
+    // the import on freight would hide products that can still be sold with
+    // a manually confirmed deadline.
+    let logistics: Awaited<ReturnType<typeof aliexpressClient.getLogisticsOptions>> = [];
+    try {
+      logistics = await aliexpressClient.getLogisticsOptions(
+        input.aliexpressProductId,
+        aeProduct.skus[0].skuId,
+        'BR',
+      );
+    } catch {
+      logistics = [];
+    }
     const fastest = logistics.length > 0 ? [...logistics].sort((a, b) => a.deliveryDaysMax - b.deliveryDaysMax)[0] : undefined;
 
     const score = scoreSupplier({
@@ -167,16 +181,23 @@ export const dropshippingService = {
       });
     });
 
+    const warnings: string[] = [];
+    if (score.score < 70) {
+      warnings.push(
+        `Score do fornecedor ${score.score} (abaixo do recomendado 70): ${score.reasons.join('; ')}`,
+      );
+    }
+    if (logistics.length === 0) {
+      warnings.push('Frete não cotado para o Brasil — confirme o prazo e o custo de envio antes de publicar.');
+    }
+
     return {
       product,
       supplierScore: score,
       costCents: aeProduct.priceCents,
       sellingPriceCents: sellingPrice,
       marginCents: sellingPrice - aeProduct.priceCents,
-      warning:
-        score.score < 70
-          ? `Score do fornecedor ${score.score} (abaixo do recomendado 70): ${score.reasons.join('; ')}`
-          : null,
+      warning: warnings.length > 0 ? warnings.join(' ') : null,
     };
   },
 
