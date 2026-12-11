@@ -32,9 +32,11 @@ import { ApiError } from '../../utils/api-error';
  * and the authorization guide's own sample shows a plain JSON body
  * {app_key, app_secret, code}. Live evidence 10/12/2026: HMAC-SHA256 with
  * path prefix was REJECTED with IncompleteSignature ("does not conform to
- * platform standards"), so callTokenEndpoint() now tries schemes in order
- * (TOP MD5, TOP HMAC-MD5, plain JSON, HMAC-SHA256) and logs which one
- * worked. Do not "simplify" it back to a single scheme without live proof.
+ * platform standards"), and TOP MD5 with a GMT+8 formatted timestamp passed
+ * the signature check but was REJECTED with IllegalTimestamp — so the
+ * signature is TOP MD5 and the timestamp must be numeric (ms first, then
+ * seconds). callTokenEndpoint() tries the schemes in order and logs which
+ * one worked. Do not "simplify" it back to a single scheme without live proof.
  * The old TOP OAuth endpoint (https://oauth.aliexpress.com/token with
  * grant_type/client_id/client_secret) does NOT work for this app: the live
  * authorization uses api-sg, and oauth.aliexpress.com answered
@@ -132,19 +134,32 @@ function signTokenRequest(appSecret: string, path: string, params: Record<string
  * mandates MD5/HMAC-MD5 (32 hex chars, sign_method md5/hmac), while an
  * implementation guide for the Singapore gateway claims HMAC-SHA256 with a
  * path prefix, and the authorization guide's own sample shows a plain JSON
- * body {app_key, app_secret, code}. Live evidence 10/12/2026: HMAC-SHA256
- * with path prefix was rejected with IncompleteSignature ("does not conform
- * to platform standards"), so TOP MD5 goes first. A failed attempt with a
- * signature error does not consume the authorization code (the gateway
- * rejects it before the OAuth logic), so the next scheme retries the same
- * code; any non-signature error stops the chain immediately.
+ * body {app_key, app_secret, code}. Live evidence 10/12/2026:
+ *  - HMAC-SHA256 with path prefix: REJECTED, IncompleteSignature.
+ *  - TOP MD5 with GMT+8 "yyyy-MM-dd HH:mm:ss" timestamp: signature
+ *    ACCEPTED, then rejected with IllegalTimestamp ("timestamp is invalid
+ *    or malformed") — so TOP MD5 signing is right, but the /rest gateway
+ *    does not accept the formatted timestamp. The ds.* client already uses
+ *    MD5 signing with a millisecond timestamp for /sync, so the ms variants
+ *    go first. A failed attempt with a signature/timestamp error does not
+ *    consume the authorization code (the gateway rejects it before the
+ *    OAuth logic), so the next scheme retries the same code; any other
+ *    error (code invalid/expired/used, credentials) stops the chain.
  */
-type TokenScheme = 'top-md5' | 'top-hmac' | 'plain-json' | 'hmac-sha256-path';
+type TokenScheme =
+  | 'top-md5-ms'
+  | 'top-hmac-ms'
+  | 'top-md5-s'
+  | 'top-hmac-s'
+  | 'plain-json'
+  | 'top-md5'
+  | 'hmac-sha256-path';
 
 interface TokenAttempt {
   ok: boolean;
   tokens?: AliExpressTokenResponse;
-  signatureError?: boolean;
+  /** Signature or timestamp error: the code survives, another scheme may work. */
+  retryable?: boolean;
   detail?: string;
 }
 
@@ -164,22 +179,32 @@ async function attemptTokenExchange(
     // Official authorization guide's sample body (no signature).
     headers = { 'Content-Type': 'application/json' };
     body = JSON.stringify({ app_key: appKey, app_secret: appSecret, [field]: value });
+  } else if (scheme === 'hmac-sha256-path') {
+    const params: Record<string, string> = {
+      app_key: appKey,
+      sign_method: 'sha256',
+      timestamp: String(Date.now()),
+      [field]: value,
+    };
+    params.sign = signTokenRequest(appSecret, path, params);
+    headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
+    body = new URLSearchParams(params).toString();
   } else {
+    // TOP signing: MD5 or HMAC-MD5 over the sorted params, wrapped (MD5)
+    // or keyed (HMAC) with the app secret. Timestamp format varies by scheme.
+    const isHmac = scheme.startsWith('top-hmac');
     const params: Record<string, string> = { app_key: appKey, [field]: value };
-    if (scheme === 'top-md5' || scheme === 'top-hmac') {
-      params.timestamp = gmt8Timestamp();
-      params.format = 'json';
-      params.v = '2.0';
-      params.sign_method = scheme === 'top-md5' ? 'md5' : 'hmac';
-      params.sign =
-        scheme === 'top-md5'
-          ? md5Hex(`${appSecret}${sortedPairs(params)}${appSecret}`)
-          : hmacMd5Hex(appSecret, sortedPairs(params));
-    } else {
-      params.sign_method = 'sha256';
-      params.timestamp = String(Date.now());
-      params.sign = signTokenRequest(appSecret, path, params);
-    }
+    params.timestamp = scheme.endsWith('-ms')
+      ? String(Date.now())
+      : scheme.endsWith('-s')
+        ? String(Math.floor(Date.now() / 1000))
+        : gmt8Timestamp();
+    params.format = 'json';
+    params.v = '2.0';
+    params.sign_method = isHmac ? 'hmac' : 'md5';
+    params.sign = isHmac
+      ? hmacMd5Hex(appSecret, sortedPairs(params))
+      : md5Hex(`${appSecret}${sortedPairs(params)}${appSecret}`);
     headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
     body = new URLSearchParams(params).toString();
   }
@@ -188,10 +213,10 @@ async function attemptTokenExchange(
   try {
     res = await fetch(`${TOKEN_BASE}${path}`, { method: 'POST', headers, body });
   } catch (err) {
-    return { ok: false, signatureError: false, detail: `Falha de rede: ${(err as Error).message}` };
+    return { ok: false, retryable: false, detail: `Falha de rede: ${(err as Error).message}` };
   }
   if (!res.ok) {
-    return { ok: false, signatureError: false, detail: `HTTP ${res.status}` };
+    return { ok: false, retryable: false, detail: `HTTP ${res.status}` };
   }
   const json = (await res.json()) as Record<string, unknown>;
   if (typeof json.access_token === 'string' && json.access_token) {
@@ -208,8 +233,10 @@ async function attemptTokenExchange(
     (errResp && typeof errResp.code === 'string' && errResp.code) ||
     'resposta inesperada';
   const code = json.code !== undefined ? ` (code ${String(json.code)})` : '';
-  const signatureError = /signature/i.test(detail) || /signature/i.test(code);
-  return { ok: false, signatureError, detail: `${detail}${code}` };
+  // Signature and timestamp errors are retryable with another scheme; a bad
+  // code, expired code or credential problem is not.
+  const retryable = /signature|timestamp/i.test(detail) || /signature|timestamp/i.test(code);
+  return { ok: false, retryable, detail: `${detail}${code}` };
 }
 
 /** Calls a token endpoint (create/refresh), trying signature schemes in order. Throws ApiError on failure. */
@@ -227,18 +254,26 @@ async function callTokenEndpoint(
     );
   }
 
-  const schemes: TokenScheme[] = ['top-md5', 'top-hmac', 'plain-json', 'hmac-sha256-path'];
+  const schemes: TokenScheme[] = [
+    'top-md5-ms',
+    'top-hmac-ms',
+    'top-md5-s',
+    'top-hmac-s',
+    'plain-json',
+    'top-md5',
+    'hmac-sha256-path',
+  ];
   let lastDetail = 'resposta inesperada';
   for (const scheme of schemes) {
     const attempt = await attemptTokenExchange(scheme, path, field, value);
     if (attempt.ok && attempt.tokens) {
-      if (scheme !== 'top-md5') console.log(`[aliexpress/auth] token ${path} via ${scheme}`);
+      if (scheme !== 'top-md5-ms') console.log(`[aliexpress/auth] token ${path} via ${scheme}`);
       return attempt.tokens;
     }
     lastDetail = attempt.detail ?? lastDetail;
     // Safe to log: scheme name + platform error text only (no secrets, no code).
     console.log(`[aliexpress/auth] token ${path} via ${scheme} falhou: ${lastDetail}`);
-    if (!attempt.signatureError) break; // code/credential problem — other schemes won't help
+    if (!attempt.retryable) break; // code/credential problem — other schemes won't help
   }
   throw new ApiError(502, `AliExpress não retornou access_token: ${lastDetail}`);
 }
