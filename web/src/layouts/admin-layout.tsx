@@ -21,6 +21,7 @@ const navItems = [
   { href: '/admin/orders', label: 'Pedidos', icon: ShoppingCart },
   { href: '/admin/fulfillment', label: 'Atendimento Dropi', icon: Truck },
   { href: '/admin/cj-dropshipping', label: 'CJ Dropshipping', icon: Warehouse },
+  { href: '/admin/aliexpress', label: 'AliExpress', icon: Warehouse },
   { href: '/admin/categories', label: 'Categorias', icon: Tags },
   { href: '/admin/coupons', label: 'Cupons', icon: TicketPercent },
   { href: '/admin/users', label: 'Usuários', icon: Users },

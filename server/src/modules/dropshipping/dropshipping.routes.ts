@@ -11,6 +11,7 @@ import {
   markDropiOrdered,
 } from './dropi-fulfillment.service';
 import { getAliExpressAuthStatus, handleAliExpressCallback } from './aliexpress.auth';
+import { aliexpressClient } from './aliexpress.client';
 
 /**
  * Public AliExpress OAuth callback — mounted at /api/dropshipping (see
@@ -67,6 +68,27 @@ dropshippingRoutes.get('/auth/status', async (_req, res, next) => {
     next(err);
   }
 });
+
+// Busca no catálogo DS do AliExpress (método aliexpress.ds.product.search).
+// Devolve o payload bruto da plataforma — o formato da resposta varia por
+// versão da API e a tela do painel extrai os produtos dele com tolerância.
+// Usa o token OAuth guardado no banco (sessão), com refresh automático.
+const aliexpressSearchSchema = z.object({
+  keywords: z.string().trim().min(1).max(200),
+  page: z.number().int().min(1).max(100).default(1),
+});
+
+dropshippingRoutes.post(
+  '/aliexpress/search',
+  validate({ body: aliexpressSearchSchema }),
+  async (req, res, next) => {
+    try {
+      res.json(await aliexpressClient.searchProducts(req.body.keywords, req.body.page));
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 dropshippingRoutes.get('/suppliers', async (_req, res, next) => {
   try {
