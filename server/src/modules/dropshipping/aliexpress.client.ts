@@ -114,6 +114,27 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 /**
+ * Normalizes a list field that the DS API returns in any of three shapes:
+ * a real array, a single object, or a JSON-encoded string (the API returns
+ * some fields as strings containing JSON — e.g. sub_product_id arrives as
+ * '{"US":...}'). Verified live: ae_item_sku_info_dtos is NOT an array.
+ */
+function toArray(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value;
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value) as unknown;
+      if (Array.isArray(parsed)) return parsed;
+      return parsed != null ? [parsed] : [];
+    } catch {
+      return [];
+    }
+  }
+  if (value != null && typeof value === 'object') return [value];
+  return [];
+}
+
+/**
  * Resolves the `session` token for ds.* calls. Prefers the stored OAuth token
  * (AliExpressAuth, id "default"); refreshes it when expired (the refresh
  * stores the new pair). Falls back to ALIEXPRESS_ACCESS_TOKEN (env) when the
@@ -272,7 +293,14 @@ export const aliexpressClient = {
           envelopeKeys: envelope ? Object.keys(envelope) : null,
           resultKeys: result ? Object.keys(result) : null,
           hasSkuArray: Array.isArray(skuField),
+          skuType: typeof skuField,
           skuCount: Array.isArray(skuField) ? skuField.length : null,
+          skuPreview:
+            typeof skuField === 'string'
+              ? skuField.slice(0, 200)
+              : skuField != null && typeof skuField === 'object'
+                ? Object.keys(skuField as Record<string, unknown>).slice(0, 10)
+                : null,
           converter: (result?.product_id_converter_result ?? null) as unknown,
         }),
       );
@@ -443,15 +471,9 @@ export function normalizeProduct(raw: Record<string, unknown>, fallbackId: strin
   const store = (result.ae_store_info ?? {}) as Record<string, unknown>;
   const media = (result.ae_multimedia_info_dto ?? {}) as Record<string, unknown>;
 
-  const skusRaw = Array.isArray(result.ae_item_sku_info_dtos)
-    ? result.ae_item_sku_info_dtos
-    : Array.isArray(result.ae_item_sku_info_dto)
-      ? result.ae_item_sku_info_dto
-      : asRecord(result.ae_item_sku_info_dto)
-        ? [result.ae_item_sku_info_dto]
-        : Array.isArray(p.skus)
-          ? p.skus
-          : [];
+  const skusRaw = toArray(
+    result.ae_item_sku_info_dtos ?? result.ae_item_sku_info_dto ?? p.skus,
+  );
   const skus: AliExpressProductSku[] = (skusRaw as unknown[]).map((s) => {
     const sku = s as Record<string, unknown>;
     return {
@@ -466,14 +488,17 @@ export function normalizeProduct(raw: Record<string, unknown>, fallbackId: strin
     };
   });
 
-  // image_urls is one string with the main images, usually separated by
-  // semicolons; fall back to the old array/string shapes.
+  // image_urls is usually one string with the main images, separated by
+  // semicolons — but it may also arrive as an array. Fall back to the old
+  // array/string shapes.
   let images: string[] = [];
   if (typeof media.image_urls === 'string' && media.image_urls.trim()) {
     images = media.image_urls
       .split(/[;,]/)
       .map((u) => u.trim())
       .filter(Boolean);
+  } else if (Array.isArray(media.image_urls)) {
+    images = (media.image_urls as unknown[]).map(String);
   } else if (Array.isArray(p.images)) {
     images = (p.images as unknown[]).map(String);
   } else if (typeof p.image === 'string') {
