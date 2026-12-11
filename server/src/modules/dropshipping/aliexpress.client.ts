@@ -68,6 +68,8 @@ export interface AliExpressLogisticsOption {
   deliveryDaysMax: number;
   /** Freight in cents (0 = free). */
   freightCents: number;
+  /** Cache payload version (set only on quotes stored by the current parser). */
+  quoteVersion?: number;
   /**
    * Whether the logistics option provides tracking. freight.query does not
    * report tracking, so this is undefined (unknown) — never assume tracked.
@@ -122,7 +124,20 @@ export interface AliExpressSearchProduct {
   categoryId?: string;
   /** Category name in Portuguese, resolved from the category tree (fallback: aliexpress.ds.category.get). */
   categoryName?: string | null;
+  /** Brand/store name when the search payload carries one (tolerant keys). */
+  brand?: string;
+  storeName?: string;
 }
+
+/**
+ * How the admin catalogue page lists products:
+ * - 'selection': the standard text.search list (selection_search_product)
+ * - 'recommend': the recommend_search_product list the same payload carries
+ *   (the DS Center "Recommend for You" feed), falling back to selection
+ * - 'orders': selection list re-sorted by orders within the page (the API
+ *   sortBy values are not verified live, so no invented enum is sent)
+ */
+export type AliExpressSearchMode = 'selection' | 'recommend' | 'orders';
 
 export interface AliExpressSearchResult {
   products: AliExpressSearchProduct[] | null;
@@ -207,10 +222,115 @@ function parseCachedFreightOptions(value: unknown): AliExpressLogisticsOption[] 
       deliveryDaysMin: typeof rec.deliveryDaysMin === 'number' ? rec.deliveryDaysMin : 0,
       deliveryDaysMax: typeof rec.deliveryDaysMax === 'number' ? rec.deliveryDaysMax : 0,
       freightCents: typeof rec.freightCents === 'number' ? rec.freightCents : 0,
+      quoteVersion: typeof rec.quoteVersion === 'number' ? rec.quoteVersion : undefined,
       trackingAvailable: typeof rec.trackingAvailable === 'boolean' ? rec.trackingAvailable : undefined,
     });
   }
   return options;
+}
+
+/**
+ * Extracts day numbers from one freight option field value. Handles a
+ * number, a range string ("10-15 dias", "10~15"), a plain numeric string,
+ * a [min, max] array and small objects ({minDays, maxDays}, {min, max},
+ * {days}). ISO-date strings are ignored (their parts are not day counts)
+ * and numbers above 365 are rejected as date parts, never day counts.
+ */
+function dayNumbersFrom(value: unknown, depth = 0): number[] {
+  if (depth > 2 || value === null || value === undefined) return [];
+  if (typeof value === 'number') {
+    return Number.isFinite(value) && value >= 0 && value <= 365 ? [Math.round(value)] : [];
+  }
+  if (typeof value === 'string') {
+    const text = value.trim();
+    if (/^\d{4}-\d{2}-\d{2}/.test(text)) return [];
+    return (text.match(/\d+/g) ?? [])
+      .map(Number)
+      .filter((n) => n >= 0 && n <= 365);
+  }
+  if (Array.isArray(value)) {
+    return value.flatMap((item) => dayNumbersFrom(item, depth + 1)).slice(0, 2);
+  }
+  if (typeof value === 'object') {
+    const rec = value as Record<string, unknown>;
+    const minKeys = ['minDays', 'min_days', 'minDeliveryDays', 'min', 'startDays', 'start', 'from'];
+    const maxKeys = ['maxDays', 'max_days', 'maxDeliveryDays', 'max', 'endDays', 'end', 'to'];
+    for (const key of minKeys) {
+      if (key in rec) {
+        const min = dayNumbersFrom(rec[key], depth + 1);
+        if (min.length > 0) {
+          for (const maxKey of maxKeys) {
+            if (maxKey in rec) {
+              const max = dayNumbersFrom(rec[maxKey], depth + 1);
+              if (max.length > 0) return [min[0], max[0]];
+            }
+          }
+          return min;
+        }
+      }
+    }
+    for (const key of ['days', 'deliveryDays', 'estimatedDays', 'value']) {
+      if (key in rec) {
+        const days = dayNumbersFrom(rec[key], depth + 1);
+        if (days.length > 0) return days;
+      }
+    }
+  }
+  return [];
+}
+
+/**
+ * Delivery window for one freight option. The documented shape is a
+ * range string in estimated_delivery plus min_delivery, but live quotes
+ * (AliExpress Selection Standard, 11/12/2026) came back "0–0 dias": the
+ * estimate arrives in a shape the old string-only parse missed (object,
+ * separate min/max fields or a range in min_delivery). This reads every
+ * documented/plausible field tolerantly; when nothing parses, the caller
+ * logs the raw option so the next live quote shows the real shape.
+ */
+function parseDeliveryDays(opt: Record<string, unknown>): { min: number; max: number } {
+  const minFields = ['min_delivery', 'minDelivery', 'min_days', 'minDays'];
+  const maxFields = ['max_delivery', 'maxDelivery', 'max_days', 'maxDays'];
+  let min: number | undefined;
+  let max: number | undefined;
+  for (const key of minFields) {
+    const nums = dayNumbersFrom(opt[key]);
+    if (nums.length > 0) {
+      min = nums[0];
+      if (nums.length > 1 && max === undefined) max = nums[1];
+      break;
+    }
+  }
+  for (const key of maxFields) {
+    const nums = dayNumbersFrom(opt[key]);
+    if (nums.length > 0) {
+      max = nums[0];
+      break;
+    }
+  }
+  if (min === undefined || max === undefined) {
+    const estimateFields = [
+      'estimated_delivery',
+      'estimatedDelivery',
+      'estimated_delivery_time',
+      'delivery_estimate',
+      'delivery_time',
+      'deliveryDays',
+      'estimated_days',
+      'estimatedDays',
+    ];
+    for (const key of estimateFields) {
+      const nums = dayNumbersFrom(opt[key]);
+      if (nums.length > 0) {
+        if (min === undefined) min = nums[0];
+        if (max === undefined) max = nums.length > 1 ? nums[1] : nums[0];
+        break;
+      }
+    }
+  }
+  const lo = min ?? 0;
+  const hi = max ?? lo;
+  return { min: lo, max: Math.max(lo, hi) };
 }
 
 function md5Hex(input: string): string {
@@ -378,8 +498,13 @@ export const aliexpressClient = {
    * rejects it with "The specified API Path is invalid" (verified live).
    */
   async searchProducts(keywords: string, page = 1, categoryId?: string): Promise<unknown> {
+    // keyWord is OPTIONAL in the official docs: omitting it browses the
+    // catalogue (optionally narrowed by categoryId) — the DSers-like
+    // "open and browse" mode. Verified shape only with a keyword so far;
+    // an empty-keyword call that errors surfaces as a normal API error.
+    const kw = keywords.trim();
     return this.call('aliexpress.ds.text.search', {
-      keyWord: keywords,
+      ...(kw ? { keyWord: kw } : {}),
       local: 'en_US',
       countryCode: 'BR',
       currency: 'BRL',
@@ -485,6 +610,7 @@ export const aliexpressClient = {
     keywords: string,
     page = 1,
     categoryId?: string,
+    mode: AliExpressSearchMode = 'selection',
   ): Promise<AliExpressSearchResult> {
     const raw = await this.searchProducts(keywords, page, categoryId);
     const root = asRecord(raw);
@@ -500,10 +626,13 @@ export const aliexpressClient = {
       list = productsObj;
     } else {
       const obj = asRecord(productsObj);
+      // 'recommend' mode prefers the recommend list the payload carries;
+      // every other mode keeps the selection list first (previous behavior).
       list =
-        obj?.selection_search_product ??
-        obj?.recommend_search_product ??
-        (obj ? Object.values(obj).find((v) => Array.isArray(v)) : undefined);
+        mode === 'recommend'
+          ? (obj?.recommend_search_product ?? obj?.selection_search_product)
+          : (obj?.selection_search_product ?? obj?.recommend_search_product) ??
+            (obj ? Object.values(obj).find((v) => Array.isArray(v)) : undefined);
     }
     if (!Array.isArray(list)) return { products: null, totalCount, raw };
     const extracted: AliExpressSearchProduct[] = list
@@ -524,9 +653,19 @@ export const aliexpressClient = {
           orders: pickString(item, ['orders', 'ordersCount', 'orders_count']),
           rating: pickString(item, ['evaluateRate', 'evaluate_rate', 'score']),
           categoryId: pickString(item, ['cateId', 'cate_id', 'categoryId', 'category_id']),
+          brand: pickString(item, ['brand', 'brandName', 'brand_name', 'trademark']),
+          storeName: pickString(item, ['storeName', 'store_name', 'shopName', 'shop_name', 'sellerName']),
         };
       })
       .filter((item): item is AliExpressSearchProduct => item !== null);
+    if (mode === 'orders') {
+      // Page-local sort by orders (descending); unparseable counts go last.
+      extracted.sort((a, b) => {
+        const na = Number(String(a.orders ?? '').replace(/[^\d.]/g, ''));
+        const nb = Number(String(b.orders ?? '').replace(/[^\d.]/g, ''));
+        return (Number.isFinite(nb) ? nb : -1) - (Number.isFinite(na) ? na : -1);
+      });
+    }
     // Resolve the distinct category ids to Portuguese names (cached; a
     // failure for one id only leaves that product without a name).
     const distinctIds = [...new Set(extracted.map((p) => p.categoryId).filter((c): c is string => Boolean(c)))];
@@ -585,7 +724,17 @@ export const aliexpressClient = {
       });
       if (cached && Date.now() - cached.quotedAt.getTime() < FREIGHT_QUOTE_TTL_MS) {
         const options = parseCachedFreightOptions(cached.options);
-        if (options) return options;
+        // Quotes stored by the old parser can carry "0–0 dias" (the live
+        // estimate shape was missed). Discard those once (no quoteVersion)
+        // and re-quote with the current parser instead of serving 0–0 for
+        // the rest of the 6h TTL. Current-parser quotes are kept as-is.
+        const staleZeroDays =
+          options !== null &&
+          options.every((o) => o.quoteVersion === undefined && o.deliveryDaysMin === 0 && o.deliveryDaysMax === 0);
+        if (options && !staleZeroDays) return options;
+        if (staleZeroDays) {
+          console.warn('[aliexpress/freight] cache antigo com prazo 0–0 descartado para nova cotação', JSON.stringify({ productId, skuId, country }));
+        }
       }
     } catch (err) {
       console.warn(
@@ -655,17 +804,22 @@ export const aliexpressClient = {
     }
     const mapped = options.map((o) => {
       const opt = o as Record<string, unknown>;
-      const estimate = String(opt.estimated_delivery ?? '');
-      const days = estimate.match(/\d+/g)?.map(Number) ?? [];
-      const minDelivery = Number(opt.min_delivery ?? 0);
-      const deliveryDaysMin = days.length > 1 ? days[0] : minDelivery || days[0] || 0;
-      const deliveryDaysMax = days.length > 1 ? days[1] : days[0] || minDelivery || 0;
+      const { min: deliveryDaysMin, max: deliveryDaysMax } = parseDeliveryDays(opt);
+      if (deliveryDaysMin === 0 && deliveryDaysMax === 0) {
+        // Diagnostic only (the freight option itself, no secrets): shows
+        // the real estimate shape so the parser can be fixed from evidence.
+        console.warn(
+          '[aliexpress/freight] prazo não lido na opção',
+          JSON.stringify({ productId, skuId, country, option: opt }).slice(0, 800),
+        );
+      }
       const free = opt.free_shipping === true || opt.free_shipping === 'true';
       return {
         serviceName: String(opt.company ?? opt.code ?? 'Standard'),
         deliveryDaysMin,
         deliveryDaysMax,
         freightCents: free ? 0 : Math.round(Number(opt.shipping_fee ?? 0) * 100),
+        quoteVersion: 2,
         trackingAvailable: undefined,
       };
     });

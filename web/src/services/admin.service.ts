@@ -143,7 +143,12 @@ export const adminService = {
     return data;
   },
 
-  async aliexpressSearch(keywords: string, page = 1, categoryId?: string) {
+  async aliexpressSearch(
+    keywords: string,
+    page = 1,
+    categoryId?: string,
+    mode?: 'selection' | 'recommend' | 'orders',
+  ) {
     const { data } = await api.post<{
       products: Array<{
         id: string;
@@ -154,6 +159,8 @@ export const adminService = {
         rating?: string;
         categoryId?: string;
         categoryName?: string | null;
+        brand?: string;
+        storeName?: string;
       }> | null;
       totalCount: number | null;
       raw: unknown;
@@ -161,6 +168,7 @@ export const adminService = {
       keywords,
       page,
       ...(categoryId ? { categoryId } : {}),
+      ...(mode ? { mode } : {}),
     });
     return data;
   },
