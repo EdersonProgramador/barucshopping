@@ -17,7 +17,8 @@ type AliProduct = {
   title: string;
   price?: string;
   image?: string;
-  store?: string;
+  orders?: string;
+  rating?: string;
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -36,33 +37,42 @@ function pickString(obj: Record<string, unknown>, keys: string[]): string | unde
 }
 
 /**
- * Extrai os produtos do payload bruto de aliexpress.ds.product.search. O
- * formato da resposta varia por versão da API, então tenta os envelopes
- * conhecidos. Devolve null quando não reconhece a estrutura (a tela mostra
- * o JSON bruto) e lista vazia quando reconhece a estrutura mas não há
- * produtos.
+ * Extrai os produtos do payload bruto de aliexpress.ds.text.search (docs
+ * oficiais, AE-Dropshipper): { code, msg, data: { totalCount, products:
+ * [{ itemId, title, itemMainPic, salePrice, salePriceCurrency,
+ * salePriceFormat, orders, evaluateRate, ... }] } }, possivelmente dentro do
+ * envelope TOP aliexpress_ds_text_search_response.result. O formato varia por
+ * versão da API, então tenta os envelopes conhecidos. Devolve null quando não
+ * reconhece a estrutura (a tela mostra o JSON bruto) e lista vazia quando
+ * reconhece a estrutura mas não há produtos. itemId é o identificador do
+ * produto (não há "product_id" na busca).
  */
 function extractProducts(raw: unknown): AliProduct[] | null {
   const root = asRecord(raw);
   if (!root) return null;
-  const envelope = asRecord(root.aliexpress_ds_product_search_response);
+  const envelope = asRecord(root.aliexpress_ds_text_search_response);
   const result = asRecord(envelope?.result) ?? asRecord(root.result) ?? root;
+  const data = asRecord(result.data) ?? result;
   const list =
-    result.products ?? result.items ?? result.list ?? (Array.isArray(result) ? result : undefined);
+    data.products ?? data.items ?? data.list ?? (Array.isArray(data) ? data : undefined);
   if (!Array.isArray(list)) return null;
   return list
     .map((item) => asRecord(item))
     .filter((item): item is Record<string, unknown> => item !== null)
     .map((item): AliProduct | null => {
-      const id = pickString(item, ['product_id', 'productId', 'id']);
-      const title = pickString(item, ['subject', 'title', 'product_title', 'productTitle']);
+      const id = pickString(item, ['itemId', 'item_id', 'product_id', 'productId', 'id']);
+      const title = pickString(item, ['title', 'subject', 'product_title', 'productTitle']);
       if (!id || !title) return null;
+      const priceFormat = pickString(item, ['salePriceFormat', 'sale_price_format']);
+      const priceValue = pickString(item, ['salePrice', 'sale_price', 'price', 'targetSalePrice']);
+      const priceCurrency = pickString(item, ['salePriceCurrency', 'sale_price_currency']);
       const product: AliProduct = {
         id,
         title,
-        price: pickString(item, ['target_sale_price', 'sale_price', 'price']),
-        image: pickString(item, ['product_main_image_url', 'image', 'main_image', 'product_image']),
-        store: pickString(item, ['store_name', 'storeName', 'seller_name']),
+        price: priceFormat ?? (priceValue ? `${priceValue}${priceCurrency ? ` ${priceCurrency}` : ''}` : undefined),
+        image: pickString(item, ['itemMainPic', 'item_main_pic', 'product_main_image_url', 'image', 'main_image']),
+        orders: pickString(item, ['orders', 'ordersCount', 'orders_count']),
+        rating: pickString(item, ['evaluateRate', 'evaluate_rate', 'score']),
       };
       return product;
     })
@@ -226,8 +236,9 @@ export default function AdminAliExpressPage() {
                     <p className="text-sm font-medium leading-snug">{product.title}</p>
                     <p className="mt-1 text-xs text-muted-foreground">
                       ID: {product.id}
-                      {product.store ? ` · Loja: ${product.store}` : ''}
                       {product.price ? ` · Preço: ${product.price}` : ''}
+                      {product.orders ? ` · ${product.orders} pedidos` : ''}
+                      {product.rating ? ` · Avaliação: ${product.rating}` : ''}
                     </p>
                   </div>
                   <Button type="button" size="sm" variant="outline" onClick={() => copyId(product.id)}>

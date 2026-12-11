@@ -215,14 +215,37 @@ export const aliexpressClient = {
     return json as T;
   },
 
-  /** Search the DS catalogue. Returns raw payload — mapping happens in the service. */
+  /**
+   * Keyword search in the DS catalogue.
+   * Method aliexpress.ds.text.search (official docs, AE-Dropshipper):
+   *   keyWord (optional), local (required, "en_US"), countryCode (required,
+   *   ship-to), currency (required), pageIndex, pageSize, sortBy, categoryId.
+   * Returns the raw payload: { code, msg, data: { totalCount, products:
+   * [{ itemId, title, itemMainPic, salePrice, salePriceCurrency,
+   * salePriceFormat, orders, evaluateRate, ... }] } }. itemId is the product
+   * identifier used by product.get (there is no "product_id" in search).
+   * The old name aliexpress.ds.product.search does not exist — the gateway
+   * rejects it with "The specified API Path is invalid" (verified live).
+   */
   async searchProducts(keywords: string, page = 1): Promise<unknown> {
-    return this.call('aliexpress.ds.product.search', { keywords, page_no: page, page_size: 20 });
+    return this.call('aliexpress.ds.text.search', {
+      keyWord: keywords,
+      local: 'en_US',
+      countryCode: 'BR',
+      currency: 'BRL',
+      pageIndex: page,
+      pageSize: 20,
+    });
   },
 
   async getProduct(productId: string): Promise<AliExpressProduct> {
+    // ship_to_country is REQUIRED by the official docs (product.get); the
+    // old call sent only product_id. target_currency/language are optional.
     const raw = await this.call<Record<string, unknown>>('aliexpress.ds.product.get', {
       product_id: productId,
+      ship_to_country: 'BR',
+      target_currency: 'BRL',
+      target_language: 'pt',
     });
     return normalizeProduct(raw, productId);
   },
