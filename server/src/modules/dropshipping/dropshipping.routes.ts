@@ -69,7 +69,7 @@ dropshippingRoutes.get('/auth/status', async (_req, res, next) => {
   }
 });
 
-// Busca no catálogo DS do AliExpress (método aliexpress.ds.product.search).
+// Busca no catálogo DS do AliExpress (método aliexpress.ds.text.search).
 // Devolve o payload bruto da plataforma — o formato da resposta varia por
 // versão da API e a tela do painel extrai os produtos dele com tolerância.
 // Usa o token OAuth guardado no banco (sessão), com refresh automático.
