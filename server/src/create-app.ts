@@ -22,18 +22,29 @@ export function createApp() {
     'http://localhost:3000',
   ].filter(Boolean);
 
-  app.use(
-    cors({
-      origin(origin, callback) {
-        if (!origin || allowedOrigins.includes(origin)) {
-          callback(null, true);
-          return;
-        }
-        callback(new Error(`CORS blocked for origin: ${origin}`));
-      },
-      credentials: true,
-    })
-  );
+  const globalCors = cors({
+    origin(origin, callback) {
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(new Error(`CORS blocked for origin: ${origin}`));
+    },
+    credentials: true,
+  });
+
+  // Única exceção ao CORS global: a captura pública de leads da agência
+  // define o próprio CORS (origin '*', sem credentials) na rota, porque a
+  // página de vendas pode estar em outro domínio. Sem pular aqui, o CORS
+  // global rejeitaria a origem antes de a rota responder. Para todo o
+  // resto da API, o CORS global continua exatamente como estava.
+  app.use((req, res, next) => {
+    if (req.path === '/api/leads/agency') {
+      next();
+      return;
+    }
+    globalCors(req, res, next);
+  });
   app.use(express.json({ limit: '2mb' }));
   if (env.NODE_ENV === 'development') app.use(morgan('dev'));
 

@@ -44,6 +44,19 @@ const envSchema = z.object({
   MERCADOPAGO_PUBLIC_KEY: z.string().optional(),
   MERCADOPAGO_WEBHOOK_SECRET: z.string().optional(),
   MERCADOPAGO_NOTIFICATION_URL: z.string().url().optional(),
+  // Resend — captura de leads da agência e e-mails (opcional: sem a chave,
+  // o lead é salvo só no banco e a rota responde captured:false).
+  // Domínio barucshopping.com.br verificado no Resend (DKIM/SPF/DMARC).
+  RESEND_API_KEY: z.string().optional(),
+  RESEND_AUDIENCE_ID: z.string().optional(),
+  RESEND_FROM: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().default('Ederson Almeida <contato@barucshopping.com.br>')
+  ),
+  LEAD_NOTIFICATION_EMAIL: z.preprocess(
+    (v) => (v === '' ? undefined : v),
+    z.string().email().optional()
+  ),
 });
 
 const parsed = envSchema.safeParse(process.env);

@@ -12,6 +12,7 @@ import { orderRoutes } from '../modules/orders/order.routes';
 import { dashboardRoutes } from '../modules/dashboard/dashboard.routes';
 import { uploadRoutes } from '../modules/uploads/upload.routes';
 import { newsletterRoutes } from '../modules/newsletter/newsletter.routes';
+import { leadsRoutes } from '../modules/leads/leads.routes';
 import { loyaltyRoutes } from '../modules/loyalty/loyalty.routes';
 import { notificationRoutes } from '../modules/notifications/notification.routes';
 import { stockAlertRoutes } from '../modules/stock-alerts/stock-alert.routes';
@@ -33,6 +34,9 @@ routes.use('/orders', orderRoutes);
 routes.use('/dashboard', dashboardRoutes);
 routes.use('/uploads', uploadRoutes);
 routes.use('/newsletter', newsletterRoutes);
+// Leads da agência: rota pública com CORS próprio (origin '*', sem
+// credentials) — a página de vendas pode estar em outro domínio.
+routes.use('/leads', leadsRoutes);
 routes.use('/loyalty', loyaltyRoutes);
 routes.use('/notifications', notificationRoutes);
 routes.use('/stock-alerts', stockAlertRoutes);
