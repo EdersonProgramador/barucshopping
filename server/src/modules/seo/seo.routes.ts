@@ -71,7 +71,9 @@ seoRoutes.get('/google-feed.xml', async (_req, res, next) => {
         const final = finalPriceCents(p.price, p.discount);
         const lines = [
           `    <item>`,
-          `      <g:id>${esc(p.slug)}</g:id>`,
+          // g:id tem limite de 50 caracteres no Google — slug estoura;
+          // o id interno (cuid) é curto e estável.
+          `      <g:id>${esc(p.id)}</g:id>`,
           `      <g:title>${esc(p.title.slice(0, 150))}</g:title>`,
           `      <g:description>${esc(p.description.slice(0, 5000))}</g:description>`,
           `      <g:link>${SITE}/products/${esc(p.slug)}</g:link>`,
