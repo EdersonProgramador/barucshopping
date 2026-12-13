@@ -18,6 +18,7 @@ import { notificationRoutes } from '../modules/notifications/notification.routes
 import { stockAlertRoutes } from '../modules/stock-alerts/stock-alert.routes';
 import { dropshippingRoutes, dropshippingPublicRoutes } from '../modules/dropshipping/dropshipping.routes';
 import { paymentRoutes } from '../modules/payments/payments.routes';
+import { seoRoutes } from '../modules/seo/seo.routes';
 
 export const routes = Router();
 
@@ -48,3 +49,6 @@ routes.use('/admin/dropshipping', dropshippingRoutes);
 // (no auth — authenticity comes from the x-signature header, see
 // server/src/modules/payments/payments.routes.ts).
 routes.use('/payments', paymentRoutes);
+// SEO/Google: sitemap.xml + feed do Merchant Center (públicos, só
+// produtos ativos). O front expõe em /sitemap.xml e /feed/google.xml.
+routes.use('/seo', seoRoutes);

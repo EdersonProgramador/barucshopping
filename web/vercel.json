@@ -2,6 +2,8 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
   "rewrites": [
+    { "source": "/sitemap.xml", "destination": "https://barucshopping-api.vercel.app/api/seo/sitemap.xml" },
+    { "source": "/feed/google.xml", "destination": "https://barucshopping-api.vercel.app/api/seo/google-feed.xml" },
     { "source": "/api/:path*", "destination": "https://barucshopping-api.vercel.app/api/:path*" },
     { "source": "/((?!assets/).*)", "destination": "/index.html" }
   ],
