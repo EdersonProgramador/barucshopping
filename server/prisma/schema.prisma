@@ -427,3 +427,20 @@ model WhatsAppEvent {
   @@index([fromNumber, createdAt])
   @@map("whatsapp_events")
 }
+
+// Estado do fluxo automático por conversa do WhatsApp comercial:
+// pausa quando o humano assume (pediu atendente, mandou mídia ou o
+// Ederson respondeu pelo app) e anti-rajada de respostas do robô.
+model WhatsAppConversation {
+  id             String    @id @default(cuid())
+  waId           String    @unique
+  contactName    String?
+  botPausedUntil DateTime?
+  lastBotReplyAt DateTime?
+  lastIntent     String?
+  lastMessageAt  DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@map("whatsapp_conversations")
+}

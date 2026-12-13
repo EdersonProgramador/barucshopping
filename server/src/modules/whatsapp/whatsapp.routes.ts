@@ -2,6 +2,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Router, type Request } from 'express';
 import { env } from '../../config/env';
 import { prisma } from '../../lib/prisma';
+import { handleIncomingMessage, handleMessageEcho } from './whatsapp.flow';
 
 /**
  * WhatsApp Business Platform (API oficial da Meta) — webhook de recebimento.
@@ -77,6 +78,8 @@ interface WhatsAppChangeValue {
   contacts?: Array<{ wa_id?: string; profile?: { name?: string } }>;
   messages?: WhatsAppMessage[];
   statuses?: WhatsAppStatus[];
+  // Coexistência: mensagens que o Ederson envia pelo app do celular.
+  message_echoes?: Array<{ id?: string; from?: string; to?: string; type?: string }>;
 }
 
 interface WhatsAppPayload {
@@ -104,6 +107,14 @@ whatsappRoutes.post('/webhook', async (req, res) => {
     textBody: string | null;
     payload: object;
   }> = [];
+  const incoming: Array<{
+    waMessageId: string | null;
+    from: string;
+    contactName: string | null;
+    type: string;
+    textBody: string | null;
+  }> = [];
+  const echoes: string[] = [];
 
   for (const entry of payload.entry ?? []) {
     for (const change of entry.changes ?? []) {
@@ -119,6 +130,18 @@ whatsappRoutes.post('/webhook', async (req, res) => {
           textBody: message.text?.body ?? null,
           payload: value as object,
         });
+        if (message.from) {
+          incoming.push({
+            waMessageId: message.id ?? null,
+            from: message.from,
+            contactName,
+            type: message.type ?? 'unknown',
+            textBody: message.text?.body ?? null,
+          });
+        }
+      }
+      for (const echo of value.message_echoes ?? []) {
+        if (echo.to) echoes.push(echo.to);
       }
       for (const status of value.statuses ?? []) {
         rows.push({
@@ -134,15 +157,20 @@ whatsappRoutes.post('/webhook', async (req, res) => {
     }
   }
 
+  const newMessageIds = new Set<string>();
   try {
     for (const row of rows) {
       if (row.waMessageId) {
-        // A Meta reenvia eventos: o id da mensagem evita duplicar.
-        await prisma.whatsAppEvent.upsert({
+        // A Meta reenvia eventos: o id da mensagem evita duplicar — e o
+        // fluxo automático só roda para mensagem nova, nunca no reenvio.
+        const existing = await prisma.whatsAppEvent.findUnique({
           where: { waMessageId: row.waMessageId },
-          update: {},
-          create: row,
+          select: { id: true },
         });
+        if (!existing) {
+          await prisma.whatsAppEvent.create({ data: row });
+          newMessageIds.add(row.waMessageId);
+        }
       } else {
         await prisma.whatsAppEvent.create({ data: row });
       }
@@ -151,6 +179,17 @@ whatsappRoutes.post('/webhook', async (req, res) => {
     // Não devolver erro para a Meta por falha de gravação: ela reenviaria
     // em loop. Loga sem conteúdo da mensagem e confirma o recebimento.
     console.error('whatsapp webhook: falha ao gravar evento', err);
+  }
+
+  // Fluxo automático depois de gravar; falha aqui não muda o 200.
+  try {
+    for (const to of echoes) await handleMessageEcho(to);
+    for (const msg of incoming) {
+      if (msg.waMessageId && !newMessageIds.has(msg.waMessageId)) continue;
+      await handleIncomingMessage(msg);
+    }
+  } catch (err) {
+    console.error('whatsapp webhook: falha no fluxo automático', err);
   }
 
   res.status(200).json({ ok: true });
