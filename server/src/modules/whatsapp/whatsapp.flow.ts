@@ -41,9 +41,9 @@ function isBusinessHours(now = new Date()): boolean {
 
 const MENU =
   'Como posso ajudar?\n' +
-  '1️⃣ Pacote para o meu comércio\n' +
-  '2️⃣ Loja BarucShopping / meu pedido\n' +
-  '3️⃣ Falar com o Ederson\n\n' +
+  '1️⃣ Ver produtos e ofertas\n' +
+  '2️⃣ Meu pedido\n' +
+  '3️⃣ Falar com um atendente\n\n' +
   'É só responder com o número ou escrever o que precisa.';
 
 function welcome(contactName: string | null): string {
@@ -51,58 +51,50 @@ function welcome(contactName: string | null): string {
   const hello = first ? `Olá, ${first}! 👋` : 'Olá! 👋';
   const hours = isBusinessHours()
     ? ''
-    : '\n\nAgora estamos fora do horário comercial (seg–sex 9h–18h, sáb 9h–13h), mas já adianto o que der por aqui e o Ederson responde no próximo horário.';
-  return (
-    `${hello} Aqui é o atendimento do Ederson Almeida — presença digital para pequenos comércios de Belém e Ananindeua.${hours}\n\n${MENU}`
-  );
+    : '\n\nAgora estamos fora do horário de atendimento (seg–sex 9h–18h, sáb 9h–13h), mas já adianto o que der por aqui.';
+  return `${hello} Bem-vindo à *BarucShopping*, sua loja online com entrega para todo o Brasil. 🛍️${hours}\n\n${MENU}`;
 }
 
 const REPLIES: Record<string, string> = {
-  pacote:
-    'O pacote fechado mensal inclui:\n' +
-    '✅ Perfil da empresa no Google (aparecer no mapa e nas buscas)\n' +
-    '✅ WhatsApp Business configurado\n' +
-    '✅ Página ou cardápio com botão de WhatsApp\n' +
-    '✅ 8 a 12 posts e Reels por mês com IA\n\n' +
-    'É um valor mensal fechado, sem taxa escondida — o Ederson confirma o investimento e as condições direto com você, sem compromisso.\n\n' +
-    'Me conta: qual é o seu comércio e em qual bairro/cidade fica? Já deixo registrado para ele.',
-  prazo:
-    'Funciona assim:\n' +
-    '1. Conversa rápida para entender o seu comércio\n' +
-    '2. Montamos Google, WhatsApp e página/cardápio\n' +
-    '3. Começam os posts e Reels do mês\n\n' +
-    'Quer que o Ederson te chame para explicar sem compromisso? Responde *sim* ou *3* para falar com ele.',
-  agendar:
-    'Perfeito! Me diz o melhor dia e horário para uma conversa rápida (pode ser por aqui mesmo ou ligação) que o Ederson confirma com você.',
-  loja:
-    'A BarucShopping é a nossa loja online: https://www.barucshopping.com.br\n' +
+  ofertas:
+    'Confira as ofertas na loja: https://www.barucshopping.com.br\n' +
     '🎟️ Cupom de boas-vindas: *BEMVINDO10* (10% off)\n' +
-    '📦 Acompanhar pedido: https://www.barucshopping.com.br/acompanhar-pedido\n\n' +
-    'Se for sobre um pedido já feito, me manda o código do pedido que o Ederson verifica para você.',
-  livro:
-    'O livro *IA no Balcão*, do Ederson, mostra como pequenos negócios usam inteligência artificial no dia a dia — atendimento, posts, organização. O lançamento na Amazon está em fase final; acompanha em instagram.com/edersonalmeidaoficial que o link sai lá primeiro. 📚',
+    '🚚 Frete grátis em compras acima de R$ 250\n' +
+    '💳 Pix, cartão e boleto\n\n' +
+    'Procurando algo específico? Me diz o que é que eu te ajudo.',
+  pedido:
+    'Para acompanhar seu pedido: https://www.barucshopping.com.br/acompanhar-pedido\n\n' +
+    'Se precisar, me manda o código do pedido que verificamos para você.',
+  pagamento:
+    'Aceitamos Pix, cartão de crédito e boleto. 💳\n' +
+    'E com o cupom *BEMVINDO10* você tem 10% off na primeira compra: https://www.barucshopping.com.br',
+  troca:
+    'Você tem até 30 dias para troca ou devolução. Detalhes aqui: https://www.barucshopping.com.br/trocas-e-devolucoes\n\n' +
+    'Se quiser iniciar uma troca, me manda o código do pedido.',
+  frete:
+    'Entregamos para todo o Brasil. 🚚 Frete grátis em compras acima de R$ 250 — o prazo e o valor exatos aparecem no fechamento da compra, pelo seu CEP: https://www.barucshopping.com.br',
   humano:
-    'Combinado! Já avisei o Ederson e ele assume a conversa por aqui o quanto antes. Se puder, adianta o assunto em uma frase para ele já chegar com a resposta. 🙌',
+    'Combinado! Já avisei nossa equipe e um atendente assume a conversa por aqui o quanto antes. Se puder, adianta o assunto em uma frase. 🙌',
   midia:
-    'Recebi! 👍 O Ederson vê pessoalmente e te responde por aqui. Se for urgente, escreve em uma frase o que precisa.',
-  fallback:
-    'Entendi! Para eu te ajudar rápido:\n\n' + MENU,
+    'Recebi! 👍 Nossa equipe vê e te responde por aqui. Se for urgente, escreve em uma frase o que precisa.',
+  fallback: 'Entendi! Para eu te ajudar rápido:\n\n' + MENU,
 };
 
 function detectIntent(text: string): string {
   const t = normalize(text);
   if (t === 'menu' || t === 'inicio' || t === 'voltar') return 'menu';
-  if (t === '3' || /\b(humano|atendente|ederson|pessoa|falar com)\b/.test(t)) return 'humano';
-  if (t === '1' || /\b(pacote|preco|valor|quanto custa|mensalidade|plano|orcamento)\b/.test(t))
-    return 'pacote';
-  if (/\b(prazo|como funciona|demora|etapas)\b/.test(t)) return 'prazo';
-  if (/\b(agendar|reuniao|ligacao|ligar|marcar|horario)\b/.test(t)) return 'agendar';
+  if (t === '3' || /\b(humano|atendente|pessoa|falar com|reclamacao|problema)\b/.test(t))
+    return 'humano';
+  if (t === '2' || /\b(pedido|rastreio|rastrear|codigo|entrega atrasada|nao chegou)\b/.test(t))
+    return 'pedido';
+  if (/\b(troca|trocar|devolucao|devolver|reembolso)\b/.test(t)) return 'troca';
+  if (/\b(pagamento|pix|cartao|boleto|parcelar|parcela)\b/.test(t)) return 'pagamento';
+  if (/\b(frete|entrega|prazo de entrega|envio)\b/.test(t)) return 'frete';
   if (
-    t === '2' ||
-    /\b(pedido|rastreio|rastrear|loja|comprar|baruc|entrega|frete|cupom)\b/.test(t)
+    t === '1' ||
+    /\b(produto|oferta|promocao|preco|valor|quanto custa|cupom|desconto|comprar|loja|baruc)\b/.test(t)
   )
-    return 'loja';
-  if (/\b(livro|ia no balcao|ebook|amazon)\b/.test(t)) return 'livro';
+    return 'ofertas';
   if (/^(oi|ola|bom dia|boa tarde|boa noite|opa|ei)\b/.test(t)) return 'menu';
   return 'fallback';
 }
@@ -232,11 +224,11 @@ export async function handleIncomingMessage(msg: IncomingMessage): Promise<void>
     },
   });
 
-  if (pause || intent === 'agendar') {
+  if (pause || intent === 'pedido') {
     await notifyEderson(
       `WhatsApp: ${msg.contactName ?? msg.from} pediu atendimento`,
       `Conversa no número comercial com ${msg.contactName ?? 'contato'} (${msg.from}).\n` +
-        `Motivo: ${intent === 'midia' ? 'enviou áudio/mídia' : intent === 'agendar' ? 'quer agendar conversa' : 'pediu para falar com você'}.\n` +
+        `Motivo: ${intent === 'midia' ? 'enviou áudio/mídia' : intent === 'pedido' ? 'falou de pedido' : 'pediu para falar com você'}.\n` +
         (text ? `Mensagem: "${text}"\n` : '') +
         `O robô pausou nessa conversa por 12h. Responda pelo app WhatsApp Business.`,
     );
