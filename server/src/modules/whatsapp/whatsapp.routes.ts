@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { Router, type Request } from 'express';
 import { env } from '../../config/env';
+import { requireAdmin } from '../../middlewares/auth.middleware';
 import { prisma } from '../../lib/prisma';
 import { handleIncomingMessage, handleMessageEcho } from './whatsapp.flow';
 
@@ -193,4 +194,89 @@ whatsappRoutes.post('/webhook', async (req, res) => {
   }
 
   res.status(200).json({ ok: true });
+});
+
+// Assinatura da conta (WABA) no app: sem isso a Meta não entrega os
+// webhooks das mensagens reais, mesmo com o webhook configurado no app.
+// A vinculação da conta ao portfólio (13/12/2026) não faz essa assinatura
+// sozinha em coexistência — ela é feita aqui, com o token do usuário do
+// sistema que já está no ambiente. Só admin chama — ou quem apresentar o
+// token de verificação do webhook no header x-whatsapp-admin (mesmo
+// segredo já configurado na Meta e na Vercel).
+const WABA_ID = process.env.WHATSAPP_WABA_ID ?? '504109192761791';
+
+function requireAdminOrVerifyToken(
+  req: Request,
+  res: import('express').Response,
+  next: import('express').NextFunction,
+) {
+  const header = req.headers['x-whatsapp-admin'];
+  if (env.WHATSAPP_VERIFY_TOKEN && header === env.WHATSAPP_VERIFY_TOKEN) {
+    next();
+    return;
+  }
+  requireAdmin(req, res, next);
+}
+
+whatsappRoutes.post('/subscribe', requireAdminOrVerifyToken, async (_req, res) => {
+  if (!env.WHATSAPP_ACCESS_TOKEN) {
+    res.status(500).json({ ok: false, error: 'token não configurado' });
+    return;
+  }
+  try {
+    const graph = await fetch(
+      `https://graph.facebook.com/v23.0/${WABA_ID}/subscribed_apps`,
+      {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${env.WHATSAPP_ACCESS_TOKEN}` },
+      },
+    );
+    const data = (await graph.json().catch(() => ({}))) as {
+      success?: boolean;
+      error?: { message?: string };
+    };
+    if (!graph.ok || !data.success) {
+      res
+        .status(502)
+        .json({ ok: false, error: data.error?.message ?? 'Meta recusou a assinatura' });
+      return;
+    }
+    res.status(200).json({ ok: true, subscribed: true });
+  } catch (err) {
+    console.error('whatsapp subscribe: falha', err);
+    res.status(502).json({ ok: false, error: 'falha ao falar com a Meta' });
+  }
+});
+
+whatsappRoutes.get('/subscribe', requireAdminOrVerifyToken, async (_req, res) => {
+  if (!env.WHATSAPP_ACCESS_TOKEN) {
+    res.status(500).json({ ok: false, error: 'token não configurado' });
+    return;
+  }
+  try {
+    const graph = await fetch(
+      `https://graph.facebook.com/v23.0/${WABA_ID}/subscribed_apps`,
+      { headers: { Authorization: `Bearer ${env.WHATSAPP_ACCESS_TOKEN}` } },
+    );
+    const data = (await graph.json().catch(() => ({}))) as {
+      data?: Array<{ whatsapp_business_api_data?: { id?: string; name?: string } }>;
+      error?: { message?: string };
+    };
+    if (!graph.ok) {
+      res
+        .status(502)
+        .json({ ok: false, error: data.error?.message ?? 'Meta recusou a consulta' });
+      return;
+    }
+    res.status(200).json({
+      ok: true,
+      apps: (data.data ?? []).map((entry) => ({
+        id: entry.whatsapp_business_api_data?.id ?? null,
+        name: entry.whatsapp_business_api_data?.name ?? null,
+      })),
+    });
+  } catch (err) {
+    console.error('whatsapp subscribe: falha na consulta', err);
+    res.status(502).json({ ok: false, error: 'falha ao falar com a Meta' });
+  }
 });
