@@ -57,6 +57,17 @@ const envSchema = z.object({
     (v) => (v === '' ? undefined : v),
     z.string().email().optional()
   ),
+  // WhatsApp Business Platform — API oficial da Meta (opcional: sem as
+  // variáveis, o webhook recusa verificação e eventos). Número comercial
+  // +55 11 93483-4957 em coexistência; app 'Ederson IA' no painel da Meta.
+  // WHATSAPP_VERIFY_TOKEN: valor escolhido por nós, igual no painel da
+  // Meta e aqui. WHATSAPP_APP_SECRET: segredo do app (assinatura do
+  // webhook). WHATSAPP_ACCESS_TOKEN: token do usuário do sistema.
+  // Nenhum desses valores vai para o código, chat ou log.
+  WHATSAPP_VERIFY_TOKEN: z.string().optional(),
+  WHATSAPP_APP_SECRET: z.string().optional(),
+  WHATSAPP_ACCESS_TOKEN: z.string().optional(),
+  WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
 });
 
 const parsed = envSchema.safeParse(process.env);

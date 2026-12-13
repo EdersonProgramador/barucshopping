@@ -408,3 +408,22 @@ model NewsletterSubscriber {
 
   @@map("newsletter_subscribers")
 }
+
+// Eventos recebidos da API oficial do WhatsApp (Meta) via webhook:
+// mensagens de clientes e status de entrega do número comercial
+// +55 11 93483-4957 (coexistência app + Cloud API). waMessageId é o id
+// da Meta e evita duplicar em reenvios do webhook.
+model WhatsAppEvent {
+  id          String   @id @default(cuid())
+  waMessageId String?  @unique
+  kind        String // 'message' | 'status'
+  fromNumber  String?
+  contactName String?
+  messageType String?
+  textBody    String?
+  payload     Json
+  createdAt   DateTime @default(now())
+
+  @@index([fromNumber, createdAt])
+  @@map("whatsapp_events")
+}

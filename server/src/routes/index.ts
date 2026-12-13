@@ -19,6 +19,7 @@ import { stockAlertRoutes } from '../modules/stock-alerts/stock-alert.routes';
 import { dropshippingRoutes, dropshippingPublicRoutes } from '../modules/dropshipping/dropshipping.routes';
 import { paymentRoutes } from '../modules/payments/payments.routes';
 import { seoRoutes } from '../modules/seo/seo.routes';
+import { whatsappRoutes } from '../modules/whatsapp/whatsapp.routes';
 
 export const routes = Router();
 
@@ -52,3 +53,6 @@ routes.use('/payments', paymentRoutes);
 // SEO/Google: sitemap.xml + feed do Merchant Center (públicos, só
 // produtos ativos). O front expõe em /sitemap.xml e /feed/google.xml.
 routes.use('/seo', seoRoutes);
+// WhatsApp API oficial (Meta): webhook público com verificação por token
+// e assinatura HMAC — ver server/src/modules/whatsapp/whatsapp.routes.ts.
+routes.use('/whatsapp', whatsappRoutes);
