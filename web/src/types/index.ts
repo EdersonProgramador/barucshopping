@@ -43,6 +43,11 @@ export interface Product {
   size: string | null;
   deliveryDaysMin: number | null;
   deliveryDaysMax: number | null;
+  // Origem do produto: preenchidos só nos importados (AliExpress/CJ).
+  // A vitrine usa isso para não prometer envio em 24h nem garantia que
+  // o fornecedor internacional ainda não comprovou.
+  aliexpressProductId?: string | null;
+  cjProductId?: string | null;
   createdAt: string;
   updatedAt: string;
 }

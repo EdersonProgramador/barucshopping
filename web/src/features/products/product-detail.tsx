@@ -35,6 +35,15 @@ const guarantees = [
   { icon: ShieldCheck, label: 'Garantia de 12 meses' },
 ];
 
+// Produto importado (AliExpress/CJ): o fornecedor internacional ainda não
+// comprovou postagem em 24h, troca grátis nem garantia de 12 meses, então
+// a página mostra só o que a loja sustenta hoje.
+const importedGuarantees = [
+  { icon: Package, label: 'Produto importado · envio pelo fornecedor' },
+  { icon: RotateCcw, label: 'Troca e devolução conforme a política da loja' },
+  { icon: ShieldCheck, label: 'Pagamento processado pelo Mercado Pago' },
+];
+
 export function ProductDetail({ slug }: { slug: string }) {
   const { data: product, isLoading, isError } = useProduct(slug);
   const { data: related } = useRelatedProducts(slug);
@@ -75,6 +84,8 @@ export function ProductDetail({ slug }: { slug: string }) {
   const outOfStock = product.stock === 0;
   const freeShipping = !outOfStock && finalPrice(product) >= FREE_SHIPPING_THRESHOLD;
   const deliveryLabel = formatDeliveryRange(product);
+  const isImported = Boolean(product.aliexpressProductId || product.cjProductId);
+  const productGuarantees = isImported ? importedGuarantees : guarantees;
   const installmentOptions = [1, 2, 3, 5, 10];
 
   function handleAddToCart() {
@@ -280,7 +291,7 @@ export function ProductDetail({ slug }: { slug: string }) {
           </div>
 
           <ul className="grid gap-2.5 border-t border-border pt-4">
-            {guarantees.map(({ icon: Icon, label }) => (
+            {productGuarantees.map(({ icon: Icon, label }) => (
               <li key={label} className="flex items-center gap-2.5 text-xs font-medium text-muted-foreground">
                 <Icon className="h-4 w-4 shrink-0 text-brand-500" aria-hidden />
                 {label}
