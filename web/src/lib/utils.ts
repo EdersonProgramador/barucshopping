@@ -24,13 +24,15 @@ export function formatDeliveryRange(
   product: Pick<Product, 'deliveryDaysMin' | 'deliveryDaysMax'>
 ): string | null {
   const { deliveryDaysMin: min, deliveryDaysMax: max } = product;
-  if (min == null && max == null) return null;
-  if (min != null && max != null) {
-    if (min === max) return `Entrega em ${max} dia${max === 1 ? '' : 's'} úteis`;
+  // Sem prazo real informado (null ou 0 — ex.: importação em que a
+  // plataforma não deu estimativa) a loja não mostra prazo nenhum,
+  // nunca "Entrega em 0 dias úteis".
+  if (max == null || max <= 0) return null;
+  if (min != null && min > 0 && min < max) {
     return `Entrega em ${min} a ${max} dias úteis`;
   }
-  if (max != null) return `Entrega em até ${max} dia${max === 1 ? '' : 's'} úteis`;
-  return `Entrega a partir de ${min} dia${min === 1 ? '' : 's'} úteis`;
+  if (min === max) return `Entrega em ${max} dia${max === 1 ? '' : 's'} úteis`;
+  return `Entrega em até ${max} dia${max === 1 ? '' : 's'} úteis`;
 }
 
 /** Máximo de parcelas sem juros anunciado pela loja (10x). */

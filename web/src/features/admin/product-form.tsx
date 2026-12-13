@@ -28,8 +28,17 @@ const productSchema = z.object({
   // Prévia v2 (opcionais — backfill de marca/tamanho/prazo).
   brand: z.string().max(80).optional(),
   size: z.string().max(40).optional(),
-  deliveryDaysMin: z.coerce.number().int().min(0).max(365).optional(),
-  deliveryDaysMax: z.coerce.number().int().min(0).max(365).optional(),
+  // Campo vazio = sem prazo informado (null no banco). Sem o preprocess,
+  // z.coerce.number() transforma '' em 0 e a loja mostra "0 dias úteis"
+  // (visto ao vivo em 12/12/2026 nos dois produtos do AliExpress).
+  deliveryDaysMin: z.preprocess(
+    (v) => (v === '' || v == null ? undefined : v),
+    z.coerce.number().int().min(0).max(365).optional(),
+  ),
+  deliveryDaysMax: z.preprocess(
+    (v) => (v === '' || v == null ? undefined : v),
+    z.coerce.number().int().min(0).max(365).optional(),
+  ),
 });
 
 type ProductFormValues = z.infer<typeof productSchema>;
