@@ -45,7 +45,16 @@ export function createApp() {
     }
     globalCors(req, res, next);
   });
-  app.use(express.json({ limit: '2mb' }));
+  // Corpo bruto guardado para validar assinaturas de webhook (Meta
+  // WhatsApp: x-hub-signature-256 é HMAC do corpo exato recebido).
+  app.use(
+    express.json({
+      limit: '2mb',
+      verify: (req, _res, buf) => {
+        (req as { rawBody?: Buffer }).rawBody = buf;
+      },
+    }),
+  );
   if (env.NODE_ENV === 'development') app.use(morgan('dev'));
 
   app.get('/health', (_req, res) => res.json({ status: 'ok', uptime: process.uptime() }));
