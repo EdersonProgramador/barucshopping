@@ -28,6 +28,7 @@ import NotFoundPage from '@/pages/not-found';
 import { finalPrice, formatDeliveryRange, formatPrice } from '@/lib/utils';
 import { FREE_SHIPPING_THRESHOLD } from '@/features/cart/free-shipping-bar';
 import { trackAddToCart, trackProductView } from '@/lib/analytics';
+import { usePageMeta } from '@/hooks/use-page-meta';
 
 const guarantees = [
   { icon: Package, label: 'Envio em até 24h úteis' },
@@ -62,6 +63,14 @@ export function ProductDetail({ slug }: { slug: string }) {
       trackProductView(product.id, product.title, finalPrice(product));
     }
   }, [product, addRecentlyViewed]);
+
+  // SEO: título/descrição da página são do produto, não da home.
+  usePageMeta(
+    product?.title,
+    product
+      ? `${product.title} por ${formatPrice(finalPrice(product))} na Baruc Shopping. Pix, cartão e boleto. ${product.description.slice(0, 120)}`
+      : undefined,
+  );
 
   if (isError) return <NotFoundPage />;
 
@@ -112,8 +121,10 @@ export function ProductDetail({ slug }: { slug: string }) {
     image: product.images,
     description: product.description,
     category: product.category?.name,
+    ...(product.brand ? { brand: { '@type': 'Brand', name: product.brand } } : {}),
     offers: {
       '@type': 'Offer',
+      url: `https://www.barucshopping.com.br/products/${product.slug}`,
       priceCurrency: 'BRL',
       price: (finalPrice(product) / 100).toFixed(2),
       availability:

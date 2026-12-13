@@ -3,3 +3,5 @@ Allow: /
 Disallow: /admin
 Disallow: /account
 Disallow: /checkout
+
+Sitemap: https://www.barucshopping.com.br/sitemap.xml
