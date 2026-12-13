@@ -263,9 +263,13 @@ whatsappRoutes.get('/subscribe', requireAdminOrVerifyToken, async (_req, res) =>
       error?: { message?: string };
     };
     if (!graph.ok) {
-      res
-        .status(502)
-        .json({ ok: false, error: data.error?.message ?? 'Meta recusou a consulta' });
+      res.status(502).json({
+        ok: false,
+        error: data.error?.message ?? 'Meta recusou a consulta',
+        // Diagnóstico sem expor o token: só tamanho e presença de espaços.
+        tokenLength: env.WHATSAPP_ACCESS_TOKEN.length,
+        tokenHasWhitespace: /\s/.test(env.WHATSAPP_ACCESS_TOKEN),
+      });
       return;
     }
     res.status(200).json({
