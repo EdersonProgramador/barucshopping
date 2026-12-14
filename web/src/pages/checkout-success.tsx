@@ -51,6 +51,39 @@ function SuccessContent() {
     if (order && order.status === 'PAID') void fireConfetti();
   }, [order]);
 
+  // Google Avaliações do Consumidor (ativado 14/12/2026 a pedido do
+  // Google): convite de avaliação na confirmação do pedido pago.
+  useEffect(() => {
+    if (!order || order.status !== 'PAID') return;
+    const email = order.guestEmail ?? order.user?.email ?? guestEmail;
+    if (!email) return;
+    const delivery = estimateDeliveryDate(order.createdAt, order.shippingMethod);
+    const w = window as unknown as Record<string, unknown>;
+    w.renderOptIn = () => {
+      const gapi = w.gapi as
+        | { load: (m: string, cb: () => void) => void; surveyoptin: { render: (o: object) => void } }
+        | undefined;
+      if (!gapi) return;
+      gapi.load('surveyoptin', () => {
+        gapi.surveyoptin.render({
+          merchant_id: 5932738028,
+          order_id: order.code,
+          email,
+          delivery_country: 'BR',
+          estimated_delivery_date: delivery.toISOString().slice(0, 10),
+        });
+      });
+    };
+    const script = document.createElement('script');
+    script.src = 'https://apis.google.com/js/platform.js?onload=renderOptIn';
+    script.async = true;
+    script.defer = true;
+    document.body.appendChild(script);
+    return () => {
+      script.remove();
+    };
+  }, [order, guestEmail]);
+
   async function copyPixCode() {
     if (!order?.payment?.pixQrCode) return;
     try {
