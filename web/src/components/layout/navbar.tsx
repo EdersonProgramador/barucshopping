@@ -55,17 +55,17 @@ export function Navbar() {
 
   const catLink = (active: boolean) =>
     cn(
-      'shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-[13px] font-medium text-white/75 transition-colors hover:bg-white/10 hover:text-white',
-      active && 'bg-white/10 font-semibold text-brand-400'
+      'shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-semibold text-white/75 transition-colors hover:bg-white/10 hover:text-white',
+      active && 'bg-brand-400 text-[#1c1808] hover:bg-brand-300 hover:text-[#1c1808]'
     );
 
   return (
     <motion.header
       animate={{ y: hidden ? '-100%' : 0 }}
       transition={{ duration: 0.3, ease: 'easeInOut' }}
-      className="sticky top-0 z-50 bg-[#141310] text-[#f5f1e6] shadow-md"
+      className="sticky top-0 z-50 border-b border-brand-500/25 bg-[#12110f]/[0.98] text-[#f5f1e6] shadow-lift backdrop-blur"
     >
-      <div className="container flex h-16 items-center justify-between gap-4">
+      <div className="container flex h-[68px] items-center justify-between gap-3 sm:gap-5">
         <Logo />
 
         {/* Busca sempre visível no desktop — padrão marketplace. */}
@@ -154,7 +154,7 @@ export function Navbar() {
       </div>
 
       {/* Catnav — departamentos da loja + ofertas (rolagem horizontal). */}
-      <nav aria-label="Departamentos" className="border-t border-white/10">
+      <nav aria-label="Departamentos" className="border-t border-white/[0.07] bg-black/20">
         <div className="container flex items-center gap-1 overflow-x-auto py-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <Link
             href="/products"

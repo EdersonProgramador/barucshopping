@@ -73,10 +73,10 @@ export function ProductCard({ product, index = 0, showScarcity = false }: Produc
     >
       <Link
         href={`/products/${product.slug}`}
-        className="flex h-full flex-col overflow-hidden rounded-[14px] border border-border bg-card shadow-sm transition-shadow hover:shadow-lift"
+        className="flex h-full flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-sm transition duration-300 hover:-translate-y-1 hover:border-brand-500/40 hover:shadow-lift"
         aria-label={product.title}
       >
-        <div className="relative aspect-square overflow-hidden bg-card">
+        <div className="relative aspect-square overflow-hidden bg-white">
           {product.images[0] && (
             <Image
               src={product.images[0]}
@@ -110,7 +110,7 @@ export function ProductCard({ product, index = 0, showScarcity = false }: Produc
             }}
             aria-label={wished ? 'Remover dos favoritos' : 'Adicionar aos favoritos'}
             aria-pressed={wished}
-            className="absolute right-3 top-3 flex h-[38px] w-[38px] items-center justify-center rounded-full bg-white shadow-sm transition-transform duration-300 hover:scale-110"
+            className="absolute right-2.5 top-2.5 flex h-9 w-9 items-center justify-center rounded-full bg-white/95 shadow-soft ring-1 ring-black/5 backdrop-blur transition hover:scale-105"
           >
             <Heart
               className={cn(
@@ -121,7 +121,7 @@ export function ProductCard({ product, index = 0, showScarcity = false }: Produc
           </button>
         </div>
 
-        <div className="flex flex-1 flex-col gap-[5px] px-3.5 pb-3.5 pt-3">
+        <div className="flex flex-1 flex-col gap-1.5 px-3 pb-3 pt-3 sm:px-3.5 sm:pb-3.5">
           {/* Marca (prévia v2) — quando informada; senão, a categoria. */}
           {product.brand ? (
             <p className="text-[0.72rem] font-extrabold uppercase tracking-[0.07em] text-brand-700 dark:text-brand-400">
@@ -134,7 +134,7 @@ export function ProductCard({ product, index = 0, showScarcity = false }: Produc
               </p>
             )
           )}
-          <h3 className="line-clamp-2 min-h-[2.5em] text-[0.93rem] font-semibold leading-[1.35] transition-colors group-hover:text-brand-700 dark:group-hover:text-brand-400">
+          <h3 className="line-clamp-2 min-h-[2.6em] text-[0.9rem] font-semibold leading-[1.32] text-foreground/90 transition-colors group-hover:text-brand-800 dark:group-hover:text-brand-300">
             {product.title}
           </h3>
           {product.reviewCount > 0 ? (
@@ -184,7 +184,7 @@ export function ProductCard({ product, index = 0, showScarcity = false }: Produc
                 />
               </div>
               <p className="mt-1 text-[0.74rem] font-bold text-[#e02b2b]">
-                {soldPct}% vendido — corre que acaba
+                {soldPct}% vendido
               </p>
             </div>
           )}
@@ -195,14 +195,14 @@ export function ProductCard({ product, index = 0, showScarcity = false }: Produc
               onClick={handleAddToCart}
               disabled={outOfStock}
               aria-label="Adicionar ao carrinho"
-              className="flex h-[46px] w-[46px] shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-brand-500 bg-brand-50 text-brand-700 transition-colors hover:bg-brand-500/15 disabled:opacity-40 dark:text-brand-400"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-brand-500/60 bg-brand-50 text-brand-800 transition hover:bg-brand-100 disabled:opacity-40 dark:bg-brand-500/10 dark:text-brand-300"
             >
               <ShoppingBag className="h-5 w-5" />
             </button>
             <button
               onClick={handleBuyNow}
               disabled={outOfStock}
-              className="h-[46px] flex-1 rounded-[10px] bg-brand-400 px-2 text-[0.9rem] font-extrabold text-[#1c1808] transition-colors hover:bg-brand-300 disabled:opacity-40"
+              className="h-11 flex-1 rounded-xl bg-brand-400 px-2 text-[0.88rem] font-extrabold text-[#1c1808] shadow-sm transition hover:bg-brand-300 disabled:opacity-40"
             >
               {outOfStock ? 'Esgotado' : 'Comprar agora'}
             </button>

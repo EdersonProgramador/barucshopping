@@ -30,7 +30,6 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { AddressForm } from './address-form';
 import { GuestDetailsForm, emptyGuestDetails, isGuestDetailsValid } from './guest-form';
-import { CouponInput } from '@/features/cart/coupon-input';
 import type { PaymentMethod, ShippingOption } from '@/types';
 
 const steps = [
@@ -85,9 +84,9 @@ export function CheckoutFlow() {
   });
   const isRealPayments = paymentsConfig?.mode === 'mercadopago';
 
-  const { items, coupon, clear } = useCartStore();
+  const { items, clear } = useCartStore();
   const subtotal = useCartStore(selectCartSubtotal);
-  const discount = coupon ? Math.min(coupon.discount, subtotal) : 0;
+  const discount = 0;
 
   const { data: addresses, isLoading: loadingAddresses } = useQuery({
     queryKey: ['addresses'],
@@ -263,7 +262,6 @@ export function CheckoutFlow() {
           phone: guest.phone,
         },
         shippingMethod: shippingId,
-        couponCode: coupon?.code,
         payment,
       });
       return;
@@ -273,7 +271,6 @@ export function CheckoutFlow() {
       items: items.map((i) => ({ productId: i.product.id, quantity: i.quantity })),
       addressId: addressId!,
       shippingMethod: shippingId,
-      couponCode: coupon?.code,
       payment,
     });
   }
@@ -291,7 +288,7 @@ export function CheckoutFlow() {
   }
 
   return (
-    <div className="grid gap-10 lg:grid-cols-[1fr_400px]">
+    <div className="grid gap-6 lg:grid-cols-[1fr_400px] lg:gap-8">
       <div className="space-y-8">
         {/* Stepper */}
         <ol className="flex items-center gap-2" aria-label="Etapas do checkout">
@@ -633,13 +630,8 @@ export function CheckoutFlow() {
       </div>
 
       {/* Order summary */}
-      <aside className="h-fit space-y-5 rounded-2xl border border-border bg-card p-6 shadow-soft lg:sticky lg:top-24">
+      <aside className="h-fit space-y-5 rounded-2xl border border-brand-500/25 bg-card p-5 shadow-soft sm:p-6 lg:sticky lg:top-32">
         <h2 className="font-display text-lg font-semibold">Seu pedido</h2>
-
-        <div className="space-y-2">
-          <p className="text-sm font-medium">Cupom de desconto</p>
-          <CouponInput />
-        </div>
 
         <ul className="max-h-72 space-y-3 overflow-y-auto border-t border-border pt-4 pr-1">
           {items.map(({ product, quantity }) => (
@@ -665,12 +657,6 @@ export function CheckoutFlow() {
             <dt className="text-muted-foreground">Subtotal</dt>
             <dd className="font-medium">{formatPrice(subtotal)}</dd>
           </div>
-          {discount > 0 && (
-            <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
-              <dt>Cupom {coupon!.code}</dt>
-              <dd>−{formatPrice(discount)}</dd>
-            </div>
-          )}
           <div className="flex justify-between">
             <dt className="text-muted-foreground">Frete</dt>
             <dd className="font-medium">
@@ -692,7 +678,7 @@ export function CheckoutFlow() {
             <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" aria-hidden /> Compra segura
           </li>
           <li className="flex items-center gap-1.5">
-            <RotateCcw className="h-3.5 w-3.5 text-brand-500" aria-hidden /> Troca grátis em 30 dias
+            <RotateCcw className="h-3.5 w-3.5 text-brand-500" aria-hidden /> Troca em até 30 dias
           </li>
         </ul>
       </aside>

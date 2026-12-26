@@ -9,22 +9,22 @@ import { CreditCard, RotateCcw, ShieldCheck, Truck } from 'lucide-react';
 const benefits = [
   { icon: Truck, title: 'Frete grátis', text: 'em compras acima de R$ 250' },
   { icon: CreditCard, title: 'Parcele em até 10x', text: 'sem juros no cartão' },
-  { icon: RotateCcw, title: 'Troca grátis', text: 'em até 30 dias' },
+  { icon: RotateCcw, title: 'Troca em até 30 dias', text: 'conforme a política da loja' },
   { icon: ShieldCheck, title: 'Compra segura', text: 'seus dados protegidos' },
 ];
 
 export function TrustStrip() {
   return (
     <section aria-label="Benefícios da loja" className="container pt-4">
-      <div className="grid grid-cols-2 gap-4 rounded-[14px] border border-border bg-card px-4 py-5 shadow-sm lg:grid-cols-4">
+      <div className="grid grid-cols-2 overflow-hidden rounded-2xl border border-border bg-card shadow-soft lg:grid-cols-4">
         {benefits.map(({ icon: Icon, title, text }) => (
-          <div key={title} className="flex items-center gap-3">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand-500/10">
-              <Icon className="h-[30px] w-[30px] text-brand-600 dark:text-brand-400" aria-hidden />
+          <div key={title} className="flex items-center gap-3 border-border px-4 py-4 odd:border-r lg:border-r lg:last:border-r-0">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-50 ring-1 ring-brand-500/15 dark:bg-brand-500/10">
+              <Icon className="h-5 w-5 text-brand-700 dark:text-brand-400" aria-hidden />
             </span>
             <div className="min-w-0">
-              <p className="truncate text-[0.92rem] font-bold">{title}</p>
-              <p className="truncate text-[0.8rem] text-muted-foreground">{text}</p>
+              <p className="text-[0.88rem] font-extrabold leading-tight">{title}</p>
+              <p className="mt-0.5 text-[0.76rem] leading-snug text-muted-foreground">{text}</p>
             </div>
           </div>
         ))}

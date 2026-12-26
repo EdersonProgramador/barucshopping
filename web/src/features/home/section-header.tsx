@@ -13,24 +13,24 @@ interface SectionHeaderProps {
 
 export function SectionHeader({ eyebrow, title, description, href, linkLabel }: SectionHeaderProps) {
   return (
-    <Reveal className="mb-8 flex flex-wrap items-end justify-between gap-4">
+    <Reveal className="mb-5 flex flex-wrap items-end justify-between gap-3">
       <div className="space-y-1.5">
         {eyebrow && (
-          <p className="text-xs font-bold uppercase tracking-[0.3em] text-brand-700 dark:text-brand-400">
+          <p className="text-[0.7rem] font-extrabold uppercase tracking-[0.22em] text-brand-700 dark:text-brand-400">
             {eyebrow}
           </p>
         )}
         <SplitReveal
           text={title}
           as="h2"
-          className="font-heading text-3xl uppercase leading-none tracking-tight sm:text-4xl"
+          className="font-display text-2xl font-black leading-tight tracking-tight sm:text-[2rem]"
         />
         {description && <p className="max-w-lg text-sm text-muted-foreground">{description}</p>}
       </div>
       {href && (
         <Link
           href={href}
-          className="group flex items-center gap-1.5 rounded-full border border-border px-5 py-2.5 text-xs font-bold uppercase tracking-wide transition-colors hover:border-foreground"
+          className="group inline-flex min-h-10 items-center gap-1.5 rounded-full border border-border bg-card px-4 py-2 text-xs font-extrabold shadow-sm transition hover:border-brand-500 hover:text-brand-700 dark:hover:text-brand-300"
         >
           {linkLabel ?? 'Ver tudo'}
           <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" />

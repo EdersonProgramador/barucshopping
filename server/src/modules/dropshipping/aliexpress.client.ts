@@ -498,13 +498,20 @@ export const aliexpressClient = {
    * rejects it with "The specified API Path is invalid" (verified live).
    */
   async searchProducts(keywords: string, page = 1, categoryId?: string): Promise<unknown> {
-    // keyWord is OPTIONAL in the official docs: omitting it browses the
-    // catalogue (optionally narrowed by categoryId) — the DSers-like
-    // "open and browse" mode. Verified shape only with a keyword so far;
-    // an empty-keyword call that errors surfaces as a normal API error.
-    const kw = keywords.trim();
+    // keyWord is OPTIONAL in the docs, but omitting it does NOT browse the
+    // catalogue: the platform answers with its recommend feed — the same
+    // 20-item pool for every categoryId, and pageIndex > 1 fails with
+    // data.code RECOMMEND_ERROR (verified live 26/12/2026). Browsing by
+    // category therefore searches by the category's own name (plus the
+    // categoryId filter), and the plain catalogue tab uses a broad term,
+    // so pagination and the category filter actually move.
+    let kw = keywords.trim();
+    if (!kw && categoryId) {
+      kw = (await this.getCategoryName(categoryId)) ?? '';
+    }
+    if (!kw) kw = 'best sellers';
     return this.call('aliexpress.ds.text.search', {
-      ...(kw ? { keyWord: kw } : {}),
+      keyWord: kw,
       local: 'en_US',
       countryCode: 'BR',
       currency: 'BRL',
@@ -634,7 +641,17 @@ export const aliexpressClient = {
           : (obj?.selection_search_product ?? obj?.recommend_search_product) ??
             (obj ? Object.values(obj).find((v) => Array.isArray(v)) : undefined);
     }
-    if (!Array.isArray(list)) return { products: null, totalCount, raw };
+    if (!Array.isArray(list)) {
+      // Business errors arrive inside the payload (data.code/msg, e.g.
+      // RECOMMEND_ERROR), not as error_response — surface them as a clear
+      // API error instead of "formato não reconhecido" with raw JSON.
+      const code = pickString(data, ['code']) ?? pickString(result, ['code']);
+      const msg = pickString(data, ['msg', 'message']) ?? pickString(result, ['msg', 'message']);
+      if (code && !/^(0|200|success)$/i.test(code)) {
+        throw new ApiError(502, `AliExpress recusou a busca (${code})${msg ? `: ${msg}` : ''}`);
+      }
+      return { products: null, totalCount, raw };
+    }
     const extracted: AliExpressSearchProduct[] = list
       .map((item) => asRecord(item))
       .filter((item): item is Record<string, unknown> => item !== null)

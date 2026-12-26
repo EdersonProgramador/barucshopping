@@ -28,7 +28,7 @@ export function CatalogFilters({ filters, onChange, onClear }: CatalogFiltersPro
   );
 
   return (
-    <aside aria-label="Filtros" className="space-y-6 rounded-[14px] border border-border bg-card p-4 shadow-sm">
+    <aside aria-label="Filtros" className="space-y-6 rounded-2xl border border-border bg-card p-5 shadow-soft">
       <div className="flex items-center justify-between">
         <h2 className="flex items-center gap-2 font-display text-[0.95rem] font-bold">
           <SlidersHorizontal className="h-4 w-4" aria-hidden /> Filtrar produtos

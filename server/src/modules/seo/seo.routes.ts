@@ -55,7 +55,7 @@ seoRoutes.get('/sitemap.xml', async (_req, res, next) => {
       `<?xml version="1.0" encoding="UTF-8"?>\n` +
       `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${urls.join('\n')}\n</urlset>\n`;
     res.set('Content-Type', 'application/xml; charset=utf-8');
-    res.set('Cache-Control', 'public, max-age=3600');
+    res.set('Cache-Control', 'public, max-age=0, must-revalidate');
     res.send(xml);
   } catch (err) {
     next(err);
@@ -103,7 +103,7 @@ seoRoutes.get('/google-feed.xml', async (_req, res, next) => {
       `${items.join('\n')}\n` +
       `  </channel>\n</rss>\n`;
     res.set('Content-Type', 'application/xml; charset=utf-8');
-    res.set('Cache-Control', 'public, max-age=3600');
+    res.set('Cache-Control', 'public, max-age=0, must-revalidate');
     res.send(xml);
   } catch (err) {
     next(err);

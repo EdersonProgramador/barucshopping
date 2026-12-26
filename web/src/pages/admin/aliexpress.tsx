@@ -197,7 +197,10 @@ export default function AdminAliExpressPage() {
   const search = useMutation({
     mutationFn: (vars: { keywords: string; page: number; categoryId?: string; mode: AliMode }) =>
       adminService.aliexpressSearch(vars.keywords, vars.page, vars.categoryId, vars.mode),
-    onSuccess: (data) => {
+    onSuccess: (data, vars) => {
+      // A página exibida só muda com a resposta confirmada — em erro, o
+      // rótulo continua na página dos produtos que estão na tela.
+      setPage(vars.page);
       // Formato novo (servidor enriquecido): { products, totalCount, raw }.
       // Formato antigo (API sem o código novo): o payload bruto — extrai no
       // cliente para a busca não quebrar quando front e API desencontram.
@@ -228,7 +231,6 @@ export default function AdminAliExpressPage() {
       overrides && 'categoryId' in overrides
         ? overrides.categoryId
         : categoryL2 || categoryL1 || undefined;
-    setPage(nextPage);
     if (overrides?.mode) setMode(overrides.mode);
     // Sem palavra-chave, a marca vira a busca (o text.search não tem filtro
     // de marca próprio); com palavra-chave, a marca só filtra os cartões

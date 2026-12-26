@@ -112,19 +112,19 @@ export default function InstitutionalPage({ page }: { page: keyof typeof pages }
   }
 
   return (
-    <article className="container max-w-3xl py-12">
-      <h1 className="font-display text-3xl font-bold tracking-tight">{content.title}</h1>
+    <article className="container max-w-4xl py-8 sm:py-12"><div className="rounded-3xl border border-border bg-card px-5 py-7 shadow-soft sm:px-9 sm:py-10">
+      <p className="text-[0.7rem] font-extrabold uppercase tracking-[0.22em] text-brand-700 dark:text-brand-400">BarucShopping</p><h1 className="mt-2 font-display text-3xl font-black tracking-tight sm:text-4xl">{content.title}</h1>
       <p className="mt-4 leading-relaxed text-muted-foreground">{content.intro}</p>
       {content.sections.map((section) => (
-        <section key={section.heading} className="mt-8">
+        <section key={section.heading} className="mt-8 border-t border-border pt-7">
           <h2 className="font-display text-lg font-semibold">{section.heading}</h2>
           <p className="mt-2 leading-relaxed text-muted-foreground">{section.body}</p>
         </section>
       ))}
-      <p className="mt-10 rounded-2xl border border-border bg-muted/40 p-4 text-sm text-muted-foreground">
+      <p className="mt-10 rounded-2xl border border-brand-500/25 bg-brand-50 p-4 text-sm text-muted-foreground dark:bg-brand-500/10">
         Baruc Shopping — loja online geral. CNPJ 13.143.403/0001-31 · WhatsApp (11) 93483-4957 ·
         edersoncronogramadiario@gmail.com
       </p>
-    </article>
+    </div></article>
   );
 }

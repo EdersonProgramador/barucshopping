@@ -19,7 +19,7 @@ export function ProductRail({ eyebrow, title, description, href, filters }: Prod
   if (isError || (data && data.data.length === 0)) return null;
 
   return (
-    <section className="container py-12">
+    <section className="container py-7 sm:py-9">
       <SectionHeader
         eyebrow={eyebrow}
         title={title}

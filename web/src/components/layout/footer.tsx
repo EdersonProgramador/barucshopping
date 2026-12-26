@@ -64,8 +64,8 @@ export function Footer() {
     <footer className="overflow-hidden border-t border-white/10 bg-[#141310] text-[#cfc8ae]">
       {/* Big closing CTA */}
       <div className="border-b border-white/10">
-        <div className="container flex flex-col items-start justify-between gap-6 py-16 md:flex-row md:items-center">
-          <h2 className="font-heading text-4xl uppercase leading-[0.95] text-white sm:text-6xl">
+        <div className="container flex flex-col items-start justify-between gap-6 py-12 md:flex-row md:items-center">
+          <h2 className="font-display text-4xl font-black leading-[1.02] tracking-tight text-white sm:text-5xl">
             <SplitReveal text="Tudo o que você" stagger={0.05} />
             <br />
             <span className="gradient-text">
@@ -85,12 +85,11 @@ export function Footer() {
       </div>
 
       {/* Main grid */}
-      <div className="container grid gap-12 py-14 md:grid-cols-2 lg:grid-cols-[1.3fr_repeat(3,0.8fr)_1.3fr]">
+      <div className="container grid gap-10 py-12 md:grid-cols-2 lg:grid-cols-[1.3fr_repeat(3,0.8fr)_1.3fr]">
         <div className="space-y-5">
           <Logo />
           <p className="max-w-xs text-sm text-white/60">
-            Eletrônicos, casa e cozinha, moda, beleza e muito mais — com preço justo e
-            entrega no prazo.
+            Eletrônicos, casa e cozinha, moda, beleza e muito mais, em uma loja geral para o dia a dia.
           </p>
           {/* Dados da loja — CNPJ e WhatsApp da conta Dropi (09/12/2026); o dono
               deve confirmar antes de publicar. Endereço não publicado aqui. */}
@@ -122,7 +121,7 @@ export function Footer() {
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-60" />
               <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
             </span>
-            Loja online · pedidos em até 24h úteis
+            Loja online · atendimento pelo WhatsApp
           </p>
         </div>
 
@@ -154,8 +153,7 @@ export function Footer() {
             Receba as ofertas
           </h3>
           <p className="text-sm text-white/60">
-            Lançamentos e novidades da loja, sem spam. Ganhe 10% OFF na primeira compra com
-            o cupom BEMVINDO10.
+            Lançamentos e novidades da loja, sem spam.
           </p>
           <form onSubmit={handleSubscribe} className="flex gap-2">
             <label htmlFor="footer-newsletter" className="sr-only">
@@ -206,7 +204,7 @@ export function Footer() {
           text="BARUC SHOPPING"
           by="chars"
           stagger={0.05}
-          className="block select-none text-center font-heading text-[10vw] uppercase leading-none text-white/10"
+          className="block select-none text-center font-display text-[7vw] font-black uppercase leading-none tracking-tight text-white/[0.07]"
         />
       </div>
 
