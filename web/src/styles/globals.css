@@ -8,12 +8,12 @@
     --font-display: 'Archivo', system-ui, sans-serif;
     --font-heading: 'Archivo', system-ui, sans-serif;
     /* Paleta clara da prévia v2 (marketplace claro, identidade dourada) */
-    --background: 60 3% 95%; /* #f4f4f2 */
+    --background: 45 18% 96%; /* marfim quente */
     --foreground: 0 0% 10%; /* #191919 */
     --card: 0 0% 100%;
     --muted: 60 4% 92%; /* #ececea */
     --muted-foreground: 45 5% 33%; /* #55534e */
-    --border: 50 6% 88%; /* #e2e1dc */
+    --border: 45 12% 87%;
   }
 
   .dark {

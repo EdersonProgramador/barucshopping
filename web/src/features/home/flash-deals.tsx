@@ -36,10 +36,10 @@ export function FlashDeals() {
 
   return (
     <section className="container pt-6" aria-label="Ofertas relâmpago">
-      <div className="overflow-hidden rounded-[14px] border border-border bg-card shadow-sm">
+      <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-soft">
         <div
           className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 text-white"
-          style={{ background: 'linear-gradient(90deg, #8c1d1d 0%, #c22e1f 100%)' }}
+          style={{ background: 'linear-gradient(90deg, #171410 0%, #6d1d16 58%, #b42318 100%)' }}
         >
           <h2 className="flex items-center gap-2 text-[1.3rem] font-black leading-none">
             <Zap className="h-5 w-5" aria-hidden />
@@ -54,7 +54,7 @@ export function FlashDeals() {
             </span>
           </p>
         </div>
-        <div className="p-4">
+        <div className="p-3 sm:p-4">
           {isLoading ? (
             <ProductGridSkeleton count={4} />
           ) : (

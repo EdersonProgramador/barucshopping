@@ -109,9 +109,9 @@ export function Catalog() {
   }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
 
   return (
-    <div className="container py-10">
-      <div className="mb-8 space-y-1">
-        <h1 className="font-display text-3xl font-black tracking-tight">
+    <div className="container py-7 sm:py-10">
+      <div className="mb-6 rounded-2xl border border-border bg-card px-5 py-5 shadow-soft sm:px-6">
+        <p className="text-[0.7rem] font-extrabold uppercase tracking-[0.22em] text-brand-700 dark:text-brand-400">Catálogo BarucShopping</p><h1 className="mt-1 font-display text-2xl font-black tracking-tight sm:text-3xl">
           {filters.search ? `Resultados para “${filters.search}”` : 'Todos os produtos'}
         </h1>
         <p aria-live="polite" className="text-sm text-muted-foreground">
@@ -119,15 +119,15 @@ export function Catalog() {
         </p>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-[248px_1fr]">
+      <div className="grid gap-6 lg:grid-cols-[260px_1fr]">
         <div className="hidden lg:block">
-          <div className="sticky top-28">
+          <div className="sticky top-32">
             <CatalogFilters filters={filters} onChange={updateFilters} onClear={clearFilters} />
           </div>
         </div>
 
-        <div className="space-y-8">
-          <div className="flex items-center justify-between gap-3">
+        <div className="space-y-5">
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-3 py-2.5 shadow-sm">
             <Button
               variant="outline"
               size="sm"

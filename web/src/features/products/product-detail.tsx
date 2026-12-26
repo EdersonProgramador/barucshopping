@@ -31,9 +31,9 @@ import { trackAddToCart, trackProductView } from '@/lib/analytics';
 import { usePageMeta } from '@/hooks/use-page-meta';
 
 const guarantees = [
-  { icon: Package, label: 'Envio em até 24h úteis' },
-  { icon: RotateCcw, label: 'Troca grátis em 30 dias' },
-  { icon: ShieldCheck, label: 'Garantia de 12 meses' },
+  { icon: Package, label: 'Frete e prazo calculados pelo seu CEP' },
+  { icon: RotateCcw, label: 'Troca e devolução conforme a política da loja' },
+  { icon: ShieldCheck, label: 'Pagamento processado pelo Mercado Pago' },
 ];
 
 // Produto importado (AliExpress/CJ): o fornecedor internacional ainda não
@@ -142,7 +142,7 @@ export function ProductDetail({ slug }: { slug: string }) {
   };
 
   return (
-    <div className="container space-y-16 pb-24 pt-10 lg:pb-10">
+    <div className="container space-y-12 pb-24 pt-5 sm:pt-8 lg:pb-12">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       {/* Breadcrumb */}
       <nav aria-label="Trilha de navegação" className="flex items-center gap-1.5 text-[0.86rem] text-muted-foreground">
@@ -169,7 +169,7 @@ export function ProductDetail({ slug }: { slug: string }) {
         <ProductGallery images={product.images} title={product.title} />
 
         {/* Coluna de informações */}
-        <div className="space-y-5 rounded-[14px] border border-border bg-card p-5 shadow-sm">
+        <div className="space-y-5 rounded-2xl border border-border bg-card p-5 shadow-soft sm:p-6">
           <div className="space-y-3">
             <div className="flex flex-wrap items-center gap-2">
               {product.discount > 0 && (
@@ -178,12 +178,16 @@ export function ProductDetail({ slug }: { slug: string }) {
                 </span>
               )}
               {product.isFeatured && <Badge variant="warning">Destaque</Badge>}
-              {product.sold > 20 && <Badge variant="brand">🔥 Mais vendido</Badge>}
+              {product.sold > 20 && <Badge variant="brand">Mais vendido</Badge>}
             </div>
             <h1 className="font-display text-2xl font-extrabold leading-tight tracking-tight">
               {product.title}
             </h1>
-            <RatingStars rating={product.rating} count={product.reviewCount} />
+            {product.reviewCount > 0 ? (
+              <RatingStars rating={product.rating} count={product.reviewCount} />
+            ) : product.sold > 0 ? (
+              <p className="text-sm text-muted-foreground">{product.sold} vendidos</p>
+            ) : null}
           </div>
 
           <Price product={product} size="lg" />
@@ -208,7 +212,7 @@ export function ProductDetail({ slug }: { slug: string }) {
         </div>
 
         {/* Caixa de compra */}
-        <div className="space-y-4 rounded-[14px] border border-border bg-card p-5 shadow-sm lg:sticky lg:top-28 lg:self-start">
+        <div className="space-y-4 rounded-2xl border border-brand-500/25 bg-card p-5 shadow-soft lg:sticky lg:top-32 lg:self-start">
           {deliveryLabel && (
             <p className="text-sm leading-relaxed">
               <span className="font-bold text-emerald-600 dark:text-emerald-400">
@@ -247,7 +251,7 @@ export function ProductDetail({ slug }: { slug: string }) {
               ? 'Produto esgotado'
               : product.stock <= 5
                 ? `Últimas ${product.stock} unidades!`
-                : `${product.stock} unidades em estoque`}
+                : 'Em estoque'}
           </p>
 
           {outOfStock ? (
@@ -314,9 +318,9 @@ export function ProductDetail({ slug }: { slug: string }) {
 
       {/* Sobre este produto */}
       {product.description && (
-        <section className="rounded-[14px] border border-border bg-card p-5 shadow-sm">
+        <section className="rounded-2xl border border-border bg-card p-5 shadow-soft sm:p-7">
           <h2 className="text-lg font-extrabold">Sobre este produto</h2>
-          <p className="mt-2 leading-relaxed text-muted-foreground">{product.description}</p>
+          <p className="mt-3 max-w-4xl whitespace-pre-line leading-relaxed text-muted-foreground">{product.description}</p>
         </section>
       )}
 

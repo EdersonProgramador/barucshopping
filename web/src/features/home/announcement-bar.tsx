@@ -3,13 +3,12 @@ import Link from '@/components/common/link';
 
 export function AnnouncementBar() {
   return (
-    <div className="bg-brand-500 text-[#1c1808]">
+    <div className="border-b border-brand-500/30 bg-[#0f0e0c] text-brand-200">
       <Link
         href="/products"
-        className="container flex h-9 items-center justify-center gap-2 text-[11px] font-semibold uppercase tracking-widest transition-opacity hover:opacity-80"
+        className="container flex min-h-9 items-center justify-center gap-2 py-1.5 text-center text-[11px] font-bold uppercase tracking-[0.14em] transition-opacity hover:opacity-80 sm:text-xs"
       >
-        Frete grátis em compras acima de R$ 250 · 10% OFF na primeira compra com o cupom
-        BEMVINDO10
+        Frete grátis em compras acima de R$ 250 · Pix, cartão e boleto
         <ArrowRight className="h-3 w-3" aria-hidden />
       </Link>
     </div>

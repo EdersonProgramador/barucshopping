@@ -54,15 +54,15 @@ export default function HomePage() {
           <FlashDeals />
 
           <DeferredRail
-            eyebrow="Os queridinhos"
-            title="Mais vendidos"
+            eyebrow="Seleção da loja"
+            title="Produtos em destaque"
             href="/products?sort=bestselling"
             filters={{ sort: 'bestselling', limit: 8 }}
           />
 
           <DeferredRail
-            eyebrow="Acabaram de chegar"
-            title="Lançamentos"
+            eyebrow="Novidades"
+            title="Acabaram de chegar"
             href="/products?sort=newest"
             filters={{ sort: 'newest', limit: 8 }}
           />
@@ -70,7 +70,7 @@ export default function HomePage() {
       )}
 
       {/* Espaço final antes do rodapé. */}
-      <div className="pb-12" aria-hidden />
+      <div className="pb-8" aria-hidden />
     </>
   );
 }

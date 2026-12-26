@@ -27,7 +27,7 @@ export function ProductGallery({ images, title }: ProductGalleryProps) {
         initial={{ opacity: 0.4 }}
         animate={{ opacity: 1 }}
         transition={{ duration: 0.25 }}
-        className="relative aspect-square cursor-zoom-in overflow-hidden rounded-3xl bg-muted"
+        className="relative aspect-square cursor-zoom-in overflow-hidden rounded-2xl border border-border bg-white shadow-soft"
         onMouseEnter={() => setZoom(true)}
         onMouseLeave={() => setZoom(false)}
         onMouseMove={handleMouseMove}

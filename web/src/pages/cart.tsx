@@ -6,18 +6,16 @@ import { finalPrice, formatPrice } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { EmptyState } from '@/components/ui/empty-state';
 import { QuantitySelector } from '@/components/ui/quantity-selector';
-import { CouponInput } from '@/features/cart/coupon-input';
 import { FreeShippingBar, FREE_SHIPPING_THRESHOLD } from '@/features/cart/free-shipping-bar';
 import { useRouter } from '@/lib/navigation';
 
 export default function CartPage() {
-  const { items, savedItems, coupon, removeItem, setQuantity, saveForLater, moveToCart, removeSaved } =
+  const { items, savedItems, removeItem, setQuantity, saveForLater, moveToCart, removeSaved } =
     useCartStore();
   const subtotal = useCartStore(selectCartSubtotal);
   const router = useRouter();
 
-  const discount = coupon ? Math.min(coupon.discount, subtotal) : 0;
-  const total = subtotal - discount;
+  const total = subtotal;
 
   if (items.length === 0 && savedItems.length === 0) {
     return (
@@ -37,19 +35,19 @@ export default function CartPage() {
   }
 
   return (
-    <div className="container py-10">
-      <h1 className="mb-8 font-display text-3xl font-bold tracking-tight">
+    <div className="container py-7 sm:py-10">
+      <p className="text-[0.7rem] font-extrabold uppercase tracking-[0.22em] text-brand-700 dark:text-brand-400">Sua compra</p><h1 className="mb-6 mt-1 font-display text-3xl font-black tracking-tight">
         Carrinho <span className="text-muted-foreground">({items.length})</span>
       </h1>
 
-      <div className="grid gap-10 lg:grid-cols-[1fr_380px]">
+      <div className="grid gap-6 lg:grid-cols-[1fr_380px] lg:gap-8">
         <div className="min-w-0">
-        <ul className="divide-y divide-border">
+        <ul className="divide-y divide-border rounded-2xl border border-border bg-card px-4 shadow-soft sm:px-5">
           {items.map(({ product, quantity }) => (
             <li key={product.id} className="flex gap-5 py-5">
               <Link
                 href={`/products/${product.slug}`}
-                className="relative h-28 w-28 shrink-0 overflow-hidden rounded-2xl bg-muted"
+                className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl bg-white ring-1 ring-border sm:h-28 sm:w-28"
               >
                 {product.images[0] && (
                   <Image src={product.images[0]} alt={product.title} fill sizes="112px" className="object-cover" />
@@ -102,7 +100,7 @@ export default function CartPage() {
 
         {items.length === 0 && (
           <p className="rounded-2xl border border-dashed border-border p-6 text-center text-sm text-muted-foreground">
-            Seu carrinho está vazio — mas você tem itens salvos logo abaixo. 👇
+            Seu carrinho está vazio, mas você tem itens salvos logo abaixo.
           </p>
         )}
 
@@ -151,29 +149,21 @@ export default function CartPage() {
         )}
         </div>
 
-        <aside className="h-fit space-y-5 rounded-2xl border border-border bg-card p-6 shadow-soft lg:sticky lg:top-24">
+        <aside className="h-fit space-y-5 rounded-2xl border border-brand-500/25 bg-card p-5 shadow-soft sm:p-6 lg:sticky lg:top-32">
           <h2 className="font-display text-lg font-semibold">Resumo do pedido</h2>
 
           <FreeShippingBar subtotal={subtotal} />
-
-          <CouponInput />
 
           <dl className="space-y-2.5 border-t border-border pt-4 text-sm">
             <div className="flex justify-between">
               <dt className="text-muted-foreground">Subtotal</dt>
               <dd className="font-medium">{formatPrice(subtotal)}</dd>
             </div>
-            {discount > 0 && (
-              <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
-                <dt>Desconto ({coupon!.code})</dt>
-                <dd className="font-medium">−{formatPrice(discount)}</dd>
-              </div>
-            )}
             <div className="flex justify-between">
               <dt className="text-muted-foreground">Frete</dt>
               <dd>
                 {subtotal >= FREE_SHIPPING_THRESHOLD ? (
-                  <span className="font-semibold text-emerald-500">Grátis 🎉</span>
+                  <span className="font-semibold text-emerald-500">Grátis</span>
                 ) : (
                   <span className="text-muted-foreground">calculado no checkout</span>
                 )}
@@ -193,10 +183,10 @@ export default function CartPage() {
               <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" aria-hidden /> Compra segura
             </li>
             <li className="flex items-center gap-1.5">
-              <RotateCcw className="h-3.5 w-3.5 text-brand-500" aria-hidden /> Troca grátis em 30 dias
+              <RotateCcw className="h-3.5 w-3.5 text-brand-500" aria-hidden /> Troca em até 30 dias
             </li>
             <li className="flex items-center gap-1.5">
-              <Truck className="h-3.5 w-3.5 text-brand-500" aria-hidden /> Envio em até 24h úteis
+              <Truck className="h-3.5 w-3.5 text-brand-500" aria-hidden /> Frete calculado pelo CEP
             </li>
           </ul>
           <Link

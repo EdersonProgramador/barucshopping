@@ -54,7 +54,7 @@ export function HeaderSearch({ className, autoFocus = false }: { className?: str
 
   return (
     <div ref={boxRef} className={cn('relative', className)}>
-      <div className="flex h-11 items-stretch overflow-hidden rounded-[10px] bg-white ring-1 ring-white/25 transition-shadow focus-within:ring-2 focus-within:ring-brand-400">
+      <div className="flex h-12 items-stretch overflow-hidden rounded-xl bg-white shadow-inner ring-1 ring-white/25 transition focus-within:ring-2 focus-within:ring-brand-400">
         <div className="flex min-w-0 flex-1 items-center gap-2 px-3.5">
           <Search className="h-4 w-4 shrink-0 text-[#55534e]" aria-hidden />
           <label htmlFor="header-search" className="sr-only">
@@ -94,7 +94,7 @@ export function HeaderSearch({ className, autoFocus = false }: { className?: str
         <button
           onClick={() => goToCatalog(term)}
           aria-label="Buscar"
-          className="flex shrink-0 items-center gap-1.5 bg-brand-400 px-4 text-sm font-extrabold text-[#1c1808] transition-colors hover:bg-brand-300"
+          className="flex shrink-0 items-center gap-1.5 bg-brand-400 px-3.5 text-sm font-extrabold text-[#1c1808] transition-colors hover:bg-brand-300 sm:px-5"
         >
           <Search className="h-4 w-4" aria-hidden />
           Buscar

@@ -61,7 +61,7 @@ export const DEFAULT_THEME: SeasonalTheme = {
   badge: 'Baruc Shopping',
   headline: 'Tudo o que você procura, em um só lugar',
   subheadline:
-    'Eletrônicos, casa e cozinha, moda, beleza, esporte e lazer, brinquedos e muito mais — com preço justo e entrega no prazo.',
+    'Eletrônicos, casa e cozinha, moda, beleza, esporte e lazer, brinquedos e muito mais, com compra online e pagamento pelo Mercado Pago.',
   cta: 'Ver produtos',
   accent: '#D4AF37',
   gradient: 'linear-gradient(115deg, #141310 0%, #2a2110 100%)',
@@ -145,7 +145,7 @@ export const SEASONS: SeasonalTheme[] = [
     badge: 'Semana do Consumidor',
     headline: 'Semana do Consumidor: aproveite para comprar',
     subheadline:
-      'Eletrônicos, casa, moda, beleza e muito mais em um só lugar — com entrega no prazo.',
+      'Eletrônicos, casa, moda, beleza e muito mais em um só lugar.',
     cta: 'Ver produtos',
     accent: '#2DD4BF',
     gradient: 'linear-gradient(120deg, #0F2A3D 0%, #155E75 55%, #3A2E0A 100%)',
@@ -159,7 +159,7 @@ export const SEASONS: SeasonalTheme[] = [
     badge: 'Páscoa',
     headline: 'Páscoa: presentes e cestas para celebrar',
     subheadline:
-      'Presentes e cestas para a família — peça a tempo de chegar para o domingo.',
+      'Presentes e cestas para a família,',
     cta: 'Ver presentes de Páscoa',
     accent: '#C89B6A',
     gradient: 'linear-gradient(120deg, #2A1608 0%, #57351A 55%, #3A2E0A 100%)',
@@ -176,7 +176,7 @@ export const SEASONS: SeasonalTheme[] = [
     badge: 'Dia das Mães',
     headline: 'Dia das Mães: o presente certo para quem merece tudo',
     subheadline:
-      'Moda, beleza, casa e eletrônicos — ideias de presente para todos os tipos de mãe, com entrega a tempo.',
+      'Moda, beleza, casa e eletrônicos — ideias de presente para todos os tipos de mãe,',
     cta: 'Presentes para o Dia das Mães',
     accent: '#F472B6',
     gradient: 'linear-gradient(120deg, #3D0A24 0%, #7A2E52 55%, #3A2E0A 100%)',
@@ -207,7 +207,7 @@ export const SEASONS: SeasonalTheme[] = [
     badge: 'Dia dos Pais',
     headline: 'Dia dos Pais: presentes para todos os tipos de pai',
     subheadline:
-      'Eletrônicos, ferramentas, moda e esporte — o presente certo, com entrega a tempo.',
+      'Eletrônicos, ferramentas, moda e esporte — o presente certo,',
     cta: 'Presentes para o Dia dos Pais',
     accent: '#60A5FA',
     gradient: 'linear-gradient(120deg, #0A1A33 0%, #1E3A5F 55%, #3A2E0A 100%)',
@@ -238,7 +238,7 @@ export const SEASONS: SeasonalTheme[] = [
     badge: 'Dia das Crianças',
     headline: 'Dia das Crianças: diversão garantida',
     subheadline:
-      'Brinquedos, jogos, livros e tudo para a criançada — presenteie com entrega a tempo.',
+      'Brinquedos, jogos, livros e tudo para a criançada,',
     cta: 'Presentes para o Dia das Crianças',
     accent: '#FB923C',
     gradient: 'linear-gradient(120deg, #2A1503 0%, #7C2D12 55%, #92400E 100%)',
@@ -269,7 +269,7 @@ export const SEASONS: SeasonalTheme[] = [
     badge: 'Natal',
     headline: 'Natal Baruc: presentes para toda a família',
     subheadline:
-      'Ideias de presente para todos — compre a tempo de chegar antes do dia 25.',
+      'Ideias de presente para todos,',
     cta: 'Presentes de Natal',
     accent: '#F87171',
     gradient: 'linear-gradient(120deg, #04160C 0%, #14532D 55%, #3A2E0A 100%)',
