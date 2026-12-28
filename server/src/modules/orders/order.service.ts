@@ -3,7 +3,6 @@ import type { Prisma } from '@prisma/client';
 import type { OrderStatus } from '../../types';
 import { prisma } from '../../lib/prisma';
 import { ApiError } from '../../utils/api-error';
-import { computeCouponDiscount, findValidCoupon } from '../coupons/coupon.service';
 import { findShippingOption } from './shipping.service';
 import { awardPoints, POINTS } from '../loyalty/loyalty.service';
 import { notify } from '../notifications/notification.service';
@@ -296,11 +295,11 @@ interface CheckoutAddressSnapshot {
   phone: string;
 }
 
-type CheckoutCoreInput = Pick<CheckoutInput, 'items' | 'shippingMethod' | 'couponCode' | 'payment'>;
+type CheckoutCoreInput = Pick<CheckoutInput, 'items' | 'shippingMethod' | 'payment'>;
 
 /**
  * Núcleo compartilhado do checkout (logado e visitante): valida itens e
- * estoque, aplica cupom e frete, cria o pedido PENDING com o estoque
+ * estoque, aplica frete, cria o pedido PENDING com o estoque
  * reservado, cobra no gateway e anexa o pagamento. A lógica de gateway,
  * webhook e idempotência é a mesma nos dois casos — só muda quem compra
  * (conta ou visitante) e o que acontece depois da aprovação (pontos e
@@ -327,8 +326,7 @@ async function runCheckout(buyer: CheckoutBuyer, address: CheckoutAddressSnapsho
 
   const subtotal = lineItems.reduce((sum, li) => sum + li.unitPrice * li.quantity, 0);
 
-  const coupon = input.couponCode ? await findValidCoupon(input.couponCode, subtotal) : null;
-  const discount = coupon ? computeCouponDiscount(coupon, subtotal) : 0;
+  const discount = 0; // sem cupom no checkout (decisão do dono)
 
   const shipping = findShippingOption(input.shippingMethod, address.zipCode, subtotal);
   if (!shipping) throw ApiError.badRequest('Método de frete inválido');
@@ -381,13 +379,6 @@ async function runCheckout(buyer: CheckoutBuyer, address: CheckoutAddressSnapsho
       }
     }
 
-    if (coupon) {
-      await tx.coupon.update({
-        where: { id: coupon.id },
-        data: { usedCount: { increment: 1 } },
-      });
-    }
-
     const created = await tx.order.create({
       data: {
         code: generateOrderCode(),
@@ -400,7 +391,7 @@ async function runCheckout(buyer: CheckoutBuyer, address: CheckoutAddressSnapsho
         discount,
         shippingCost: shipping.price,
         total,
-        couponCode: coupon?.code ?? null,
+        couponCode: null,
         shippingMethod: `${shipping.label} · ${shipping.carrier}`,
         shippingAddress: {
           label: address.label,

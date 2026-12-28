@@ -191,7 +191,7 @@ export interface Order {
 }
 
 export interface ShippingOption {
-  id: 'standard' | 'express' | 'priority';
+  id: 'standard' | 'express';
   label: string;
   carrier: string;
   price: number;

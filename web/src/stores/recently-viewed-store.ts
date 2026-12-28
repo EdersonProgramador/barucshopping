@@ -7,6 +7,7 @@ const MAX_ITEMS = 8;
 interface RecentlyViewedState {
   products: CartProduct[];
   add: (product: CartProduct) => void;
+  prune: (activeIds: Set<string>) => void;
 }
 
 export const useRecentlyViewedStore = create<RecentlyViewedState>()(
@@ -20,6 +21,11 @@ export const useRecentlyViewedStore = create<RecentlyViewedState>()(
             MAX_ITEMS
           ),
         })),
+      prune: (activeIds) =>
+        set((state) => {
+          const kept = state.products.filter((p) => activeIds.has(p.id));
+          return kept.length === state.products.length ? state : { products: kept };
+        }),
     }),
     { name: 'baruc:recently-viewed' }
   )
