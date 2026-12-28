@@ -86,7 +86,6 @@ export function CheckoutFlow() {
 
   const { items, clear } = useCartStore();
   const subtotal = useCartStore(selectCartSubtotal);
-  const discount = 0;
 
   const { data: addresses, isLoading: loadingAddresses } = useQuery({
     queryKey: ['addresses'],
@@ -110,20 +109,20 @@ export function CheckoutFlow() {
   const quoteZipCode = isGuest ? guest.zipCode : selectedAddress?.zipCode;
 
   const { data: shippingOptions, isLoading: loadingShipping } = useQuery({
-    queryKey: ['shipping', quoteZipCode, subtotal - discount],
-    queryFn: () => orderService.quoteShipping(quoteZipCode!, subtotal - discount),
+    queryKey: ['shipping', quoteZipCode, subtotal],
+    queryFn: () => orderService.quoteShipping(quoteZipCode!, subtotal),
     enabled: Boolean(quoteZipCode) && step >= 1,
   });
 
   const selectedShipping = shippingOptions?.find((o) => o.id === shippingId) ?? null;
-  const total = subtotal - discount + (selectedShipping?.price ?? 0);
+  const total = subtotal + (selectedShipping?.price ?? 0);
 
   // Início do checkout: dispara 1x ao entrar na página (GA4 + Pixel).
   const checkoutStartedRef = useRef(false);
   useEffect(() => {
     if (checkoutStartedRef.current) return;
     checkoutStartedRef.current = true;
-    trackInitiateCheckout(subtotal - discount, items.length);
+    trackInitiateCheckout(subtotal, items.length);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

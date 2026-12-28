@@ -1,5 +1,5 @@
 export interface ShippingOption {
-  id: 'standard' | 'express' | 'priority';
+  id: 'standard' | 'express';
   label: string;
   carrier: string;
   price: number; // cents
@@ -32,13 +32,6 @@ export function quoteShipping(zipCode: string, subtotal: number): ShippingOption
       carrier: 'BarucLog Express',
       price: 3_490 + regionFactor,
       estimatedDays: { min: 2, max: 5 },
-    },
-    {
-      id: 'priority',
-      label: 'Prioritário',
-      carrier: 'BarucJet',
-      price: 5_990 + regionFactor,
-      estimatedDays: { min: 1, max: 2 },
     },
   ];
 }

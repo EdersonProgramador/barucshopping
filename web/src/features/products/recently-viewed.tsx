@@ -1,16 +1,41 @@
 import Image from '@/components/common/image';
 import Link from '@/components/common/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useRecentlyViewedStore } from '@/stores/recently-viewed-store';
+import { productService } from '@/services/product.service';
 import { finalPrice, formatPrice } from '@/lib/utils';
 import { SectionHeader } from '@/features/home/section-header';
 
 export function RecentlyViewed({ excludeId }: { excludeId?: string }) {
-  // Avoid hydration mismatch: the store is persisted in localStorage
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
 
-  const products = useRecentlyViewedStore((s) => s.products).filter((p) => p.id !== excludeId);
+  const stored = useRecentlyViewedStore((s) => s.products);
+  const prune = useRecentlyViewedStore((s) => s.prune);
+
+  // O histórico fica no navegador e pode conter produto pausado depois da
+  // visita. Só exibe o que continua ativo no catálogo da API (a listagem
+  // pública já filtra isActive) e limpa os inativos do histórico.
+  const { data: catalog } = useQuery({
+    queryKey: ['products', 'active-ids'],
+    queryFn: () => productService.list({ limit: 100 }),
+    staleTime: 5 * 60_000,
+    enabled: mounted && stored.length > 0,
+  });
+
+  const activeIds = useMemo(
+    () => (catalog ? new Set(catalog.data.map((p) => p.id)) : null),
+    [catalog]
+  );
+
+  useEffect(() => {
+    if (activeIds) prune(activeIds);
+  }, [activeIds, prune]);
+
+  const products = stored.filter(
+    (p) => p.id !== excludeId && (activeIds ? activeIds.has(p.id) : false)
+  );
 
   if (!mounted || products.length === 0) return null;
 

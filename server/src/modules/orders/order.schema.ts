@@ -41,11 +41,7 @@ export const checkoutPaymentSchema = z.object({
 export const checkoutSchema = z.object({
   items: checkoutItemsSchema,
   addressId: z.string().min(1),
-  shippingMethod: z.enum(['standard', 'express', 'priority']),
-  couponCode: z
-    .string()
-    .transform((v) => v.trim().toUpperCase())
-    .optional(),
+  shippingMethod: z.enum(['standard', 'express']),
   payment: checkoutPaymentSchema,
 });
 
@@ -79,11 +75,7 @@ export const guestCheckoutSchema = z.object({
     phone: z.string().regex(/^\(\d{2}\) \d{4,5}-\d{4}$/, 'Telefone inválido'),
   }),
   address: guestAddressSchema,
-  shippingMethod: z.enum(['standard', 'express', 'priority']),
-  couponCode: z
-    .string()
-    .transform((v) => v.trim().toUpperCase())
-    .optional(),
+  shippingMethod: z.enum(['standard', 'express']),
   payment: checkoutPaymentSchema,
 });
 

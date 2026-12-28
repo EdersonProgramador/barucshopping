@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import type { CouponValidation, Product } from '@/types';
+import type { Product } from '@/types';
 import { finalPrice } from '@/lib/utils';
 
 export type CartProduct = Pick<
@@ -16,14 +16,12 @@ export interface CartItem {
 interface CartState {
   items: CartItem[];
   savedItems: CartProduct[];
-  coupon: CouponValidation | null;
   addItem: (product: CartProduct, quantity?: number) => void;
   removeItem: (productId: string) => void;
   setQuantity: (productId: string, quantity: number) => void;
   saveForLater: (productId: string) => void;
   moveToCart: (productId: string) => void;
   removeSaved: (productId: string) => void;
-  setCoupon: (coupon: CouponValidation | null) => void;
   clear: () => void;
 }
 
@@ -32,7 +30,6 @@ export const useCartStore = create<CartState>()(
     (set) => ({
       items: [],
       savedItems: [],
-      coupon: null,
       addItem: (product, quantity = 1) =>
         set((state) => {
           const existing = state.items.find((i) => i.product.id === product.id);
@@ -84,8 +81,7 @@ export const useCartStore = create<CartState>()(
         }),
       removeSaved: (productId) =>
         set((state) => ({ savedItems: state.savedItems.filter((p) => p.id !== productId) })),
-      setCoupon: (coupon) => set({ coupon }),
-      clear: () => set({ items: [], coupon: null }),
+      clear: () => set({ items: [] }),
     }),
     { name: 'baruc:cart' }
   )

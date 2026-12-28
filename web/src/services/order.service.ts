@@ -1,11 +1,10 @@
 import { api } from '@/lib/api';
-import type { CouponValidation, Order, Paginated, OrderStatus, ShippingOption } from '@/types';
+import type { Order, Paginated, OrderStatus, ShippingOption } from '@/types';
 
 export interface CheckoutInput {
   items: { productId: string; quantity: number }[];
   addressId: string;
-  shippingMethod: 'standard' | 'express' | 'priority';
-  couponCode?: string;
+  shippingMethod: 'standard' | 'express';
   payment: {
     method: 'CREDIT_CARD' | 'PIX' | 'BOLETO';
     cardNumber?: string;
@@ -32,8 +31,7 @@ export interface GuestCheckoutInput {
     state: string;
     phone: string;
   };
-  shippingMethod: 'standard' | 'express' | 'priority';
-  couponCode?: string;
+  shippingMethod: 'standard' | 'express';
   payment: CheckoutInput['payment'];
 }
 
@@ -43,11 +41,6 @@ export const orderService = {
       zipCode,
       subtotal,
     });
-    return data;
-  },
-
-  async validateCoupon(code: string, subtotal: number) {
-    const { data } = await api.post<CouponValidation>('/coupons/validate', { code, subtotal });
     return data;
   },
 

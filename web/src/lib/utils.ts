@@ -69,11 +69,7 @@ export function getInitials(name: string): string {
 
 /** Estimated delivery date derived from the shipping method chosen at checkout. */
 export function estimateDeliveryDate(createdAt: string, shippingMethod: string): Date {
-  const days = shippingMethod.includes('Prioritário')
-    ? 2
-    : shippingMethod.includes('Expresso')
-      ? 5
-      : 11;
+  const days = shippingMethod.includes('Expresso') ? 5 : 11;
   const date = new Date(createdAt);
   date.setDate(date.getDate() + days);
   return date;
